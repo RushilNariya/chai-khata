@@ -3,10 +3,20 @@ const dotenv = require('dotenv');
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
+let netlifyDbUrl = '';
+try {
+  // @netlify/database provides NETLIFY_DB_URL via Netlify runtime context
+  const { getConnectionString } = require('@netlify/database');
+  netlifyDbUrl = getConnectionString() || '';
+} catch {
+  netlifyDbUrl = '';
+}
+
 const databaseUrl =
   process.env.DATABASE_URL ||
   process.env.NETLIFY_DB_URL ||
   process.env.NETLIFY_DATABASE_URL ||
+  netlifyDbUrl ||
   '';
 const dbType =
   databaseUrl

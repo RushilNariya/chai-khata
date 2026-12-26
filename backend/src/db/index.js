@@ -48,7 +48,11 @@ class DatabaseAdapter {
       });
       await this.pgPool.query('SELECT 1');
     } else {
-      const { DatabaseSync } = require('node:sqlite');
+      const sqliteMod =
+        typeof process.getBuiltinModule === 'function'
+          ? process.getBuiltinModule('node:sqlite')
+          : null;
+      const { DatabaseSync } = sqliteMod || eval("require('node:sqlite')");
       if (env.sqlitePath !== ':memory:') {
         const dir = path.dirname(path.resolve(env.sqlitePath));
         fs.mkdirSync(dir, { recursive: true });
