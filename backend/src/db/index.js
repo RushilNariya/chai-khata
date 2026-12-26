@@ -1,6 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const { DatabaseSync } = require('node:sqlite');
 const { Pool } = require('pg');
 const env = require('../config/env');
 
@@ -49,6 +48,7 @@ class DatabaseAdapter {
       });
       await this.pgPool.query('SELECT 1');
     } else {
+      const { DatabaseSync } = require('node:sqlite');
       if (env.sqlitePath !== ':memory:') {
         const dir = path.dirname(path.resolve(env.sqlitePath));
         fs.mkdirSync(dir, { recursive: true });

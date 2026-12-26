@@ -8,11 +8,16 @@ const dbType =
   process.env.DB_TYPE ||
   (databaseUrl.startsWith('postgres') ? 'postgres' : 'sqlite');
 
+const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const defaultSqlitePath = isServerless
+  ? '/tmp/chai_khata.db'
+  : path.resolve(__dirname, '../../data/chai_khata.db');
+
 const env = {
   port: Number(process.env.PORT) || 5000,
   nodeEnv: process.env.NODE_ENV || 'development',
   dbType: dbType.toLowerCase(),
-  sqlitePath: process.env.SQLITE_PATH || path.resolve(__dirname, '../../data/chai_khata.db'),
+  sqlitePath: process.env.SQLITE_PATH || defaultSqlitePath,
   databaseUrl,
   jwtSecret: process.env.JWT_SECRET || 'chai_khata_fallback_secret',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '30d',
