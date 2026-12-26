@@ -2,13 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Clock,
   Edit3,
-  Lock,
   PlusCircle,
   Trash2,
   Wallet,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
-import { Alert, Badge, Button, Card, Spinner } from '../components/ui/CommonUI';
+import { Button, Card, Spinner, Alert, Badge } from '../components/ui/CommonUI';
 
 const TEA_OPTIONS = [
   { value: 0, label: 'No Tea', priceText: '₹0' },
@@ -62,7 +61,6 @@ export function MemberDashboard() {
   }, [loadDashboard]);
 
   const calculatedTotal = teaPrice + gathiyaQty * 5 + wafersQty * 5;
-  const dayClosed = data?.summary?.dayStatus === 'closed';
   const todayOrders = data?.summary?.todayOrders || [];
   const pendingOrders = todayOrders.filter((o) => o.status === 'pending');
   const orderHistory = data?.orderHistory || [];
@@ -194,23 +192,8 @@ export function MemberDashboard() {
             : 'Give Order'
         }
         subtitle={`Date: ${data?.summary?.todayOrderDate} · Submit as many orders as you need`}
-        action={
-          dayClosed ? (
-            <Badge tone="danger">
-              <Lock className="w-3 h-3 mr-1" />
-              Day Closed
-            </Badge>
-          ) : (
-            <Badge tone="success">Open</Badge>
-          )
-        }
       >
-        {dayClosed ? (
-          <Alert type="warning">
-            Today&apos;s account has been closed by Admin. Ask Admin to reopen if you need to place another order.
-          </Alert>
-        ) : (
-          <form onSubmit={handleSubmitOrder} className="space-y-5">
+        <form onSubmit={handleSubmitOrder} className="space-y-5">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-[#AAB7C8] mb-2">
                 Tea
@@ -309,7 +292,6 @@ export function MemberDashboard() {
               </div>
             </div>
           </form>
-        )}
       </Card>
 
       {/* 3. My Pending Orders */}

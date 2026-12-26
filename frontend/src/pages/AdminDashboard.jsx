@@ -1,16 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  Check,
-  CheckCheck,
-  Coffee,
-  Lock,
-  RefreshCw,
-  Unlock,
-  X,
-} from 'lucide-react';
+import { Check, CheckCheck, Coffee, RefreshCw, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { getTodayIST } from '../utils/date';
-import { Alert, Badge, Button, Card, Spinner } from '../components/ui/CommonUI';
+import { Alert, Button, Card, Spinner } from '../components/ui/CommonUI';
 
 function computeAcceptedSummary(orders) {
   const accepted = orders.filter((o) => o.status === 'accepted');
@@ -27,7 +19,6 @@ function computeAcceptedSummary(orders) {
 
 export function AdminDashboard() {
   const [ordersData, setOrdersData] = useState(null);
-  const [previousDays, setPreviousDays] = useState([]);
   const [selectedDate, setSelectedDate] = useState(() => getTodayIST());
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
@@ -38,12 +29,10 @@ export function AdminDashboard() {
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const [ord, hist] = await Promise.all([
-          apiRequest(`/admin/orders?date=${encodeURIComponent(selectedDate)}`),
-          apiRequest('/admin/day/history'),
-        ]);
+        const ord = await apiRequest(
+          `/admin/orders?date=${encodeURIComponent(selectedDate)}`
+        );
         setOrdersData(ord);
-        setPreviousDays(hist.days || []);
         setError('');
       } catch (err) {
         if (!silent) setError(err.message || 'Failed to load admin dashboard');
@@ -77,7 +66,6 @@ export function AdminDashboard() {
     const nextStatus = action === 'accept' ? 'accepted' : 'rejected';
     const snapshot = ordersData;
 
-    // Optimistic UI update: immediately update status & cumulative summary
     setOrdersData((prev) => {
       if (!prev) return prev;
       const nextOrders = prev.orders.map((o) =>
@@ -112,7 +100,6 @@ export function AdminDashboard() {
     const snapshot = ordersData;
     setActionLoading(true);
 
-    // Optimistic UI update
     setOrdersData((prev) => {
       if (!prev) return prev;
       const nextOrders = prev.orders.map((o) =>
@@ -144,49 +131,6 @@ export function AdminDashboard() {
     }
   };
 
-  const handleCloseDay = async () => {
-    if (
-      !window.confirm(
-        `Close account for ${selectedDate}? All accepted orders and balances will be preserved.`
-      )
-    ) {
-      return;
-    }
-    setError('');
-    setFeedback('');
-    setActionLoading(true);
-    try {
-      const res = await apiRequest('/admin/day/close', {
-        method: 'POST',
-        body: JSON.stringify({ date: selectedDate }),
-      });
-      setFeedback(res.message);
-      await loadAll(true);
-    } catch (err) {
-      setError(err.message || 'Failed to close day');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleReopenDay = async () => {
-    setError('');
-    setFeedback('');
-    setActionLoading(true);
-    try {
-      const res = await apiRequest('/admin/day/reopen', {
-        method: 'POST',
-        body: JSON.stringify({ date: selectedDate }),
-      });
-      setFeedback(res.message);
-      await loadAll(true);
-    } catch (err) {
-      setError(err.message || 'Failed to reopen day');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
   if (loading) {
     return <Spinner label="Loading Admin Orders..." />;
   }
@@ -194,8 +138,7 @@ export function AdminDashboard() {
   const orders = ordersData?.orders || [];
   const pendingOrders = orders.filter((o) => o.status === 'pending');
   const acceptedOrders = orders.filter((o) => o.status === 'accepted');
-  const acceptedSummary = ordersData?.summary?.accepted || computeAcceptedSummary(orders);
-  const dayClosed = ordersData?.dayStatus === 'closed';
+  const gt = ordersData?.summary?.accepted || computeAcceptedSummary(orders);
 
   return (
     <div className="space-y-6">
@@ -219,37 +162,11 @@ export function AdminDashboard() {
             <RefreshCw className="w-3.5 h-3.5" />
             Refresh
           </Button>
-          {dayClosed ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={actionLoading}
-              onClick={handleReopenDay}
-            >
-              <Unlock className="w-3.5 h-3.5" />
-              Reopen Day
-            </Button>
-          ) : (
-            <Button
-              variant="danger"
-              size="sm"
-              loading={actionLoading}
-              onClick={handleCloseDay}
-            >
-              <Lock className="w-3.5 h-3.5" />
-              Close Today&apos;s Account
-            </Button>
-          )}
         </div>
       </div>
 
       {error && <Alert type="error">{error}</Alert>}
       {feedback && <Alert type="success">{feedback}</Alert>}
-      {dayClosed && (
-        <Alert type="warning">
-          Account for <strong>{selectedDate}</strong> is closed. All accepted orders and balances are preserved.
-        </Alert>
-      )}
 
       {/* 1. Pending Requests */}
       <Card
@@ -258,7 +175,7 @@ export function AdminDashboard() {
         action={
           <Button
             size="sm"
-            disabled={pendingOrders.length === 0 || actionLoading || dayClosed}
+            disabled={pendingOrders.length === 0 || actionLoading}
             loading={actionLoading}
             onClick={handleAcceptAll}
           >
@@ -307,7 +224,6 @@ export function AdminDashboard() {
                       <div className="inline-flex gap-1.5">
                         <Button
                           size="sm"
-                          disabled={dayClosed}
                           onClick={() => handleOrderAction(o.id, 'accept')}
                         >
                           <Check className="w-3.5 h-3.5" />
@@ -316,7 +232,6 @@ export function AdminDashboard() {
                         <Button
                           variant="danger"
                           size="sm"
-                          disabled={dayClosed}
                           onClick={() => handleOrderAction(o.id, 'reject')}
                         >
                           <X className="w-3.5 h-3.5" />
@@ -332,43 +247,25 @@ export function AdminDashboard() {
         )}
       </Card>
 
-      {/* 2. Cumulative Daily Summary (ALL Accepted Orders for Selected Date) */}
+      {/* 2. Single Accepted Orders & GT (Grand Total) Table */}
       <Card
-        title="Today's Cumulative Accepted Summary"
-        subtitle={`All accepted orders for ${selectedDate} (${acceptedSummary.orderCount} orders)`}
+        title="Accepted Orders"
+        subtitle={`Date: ${selectedDate} · All accepted orders with Grand Total (GT)`}
         action={
           <div className="text-right">
             <span className="text-[11px] uppercase tracking-wider text-[#A8B3C4] block">
-              Grand Total
+              GT
             </span>
             <span className="text-2xl font-bold tracking-tight text-[#55C99A]">
-              ₹{acceptedSummary.totalAmount}
+              ₹{gt.totalAmount}
             </span>
           </div>
         }
       >
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-5">
-          {[
-            { label: '₹10 Tea', value: `${acceptedSummary.tea10Count} cups` },
-            { label: '₹15 Tea', value: `${acceptedSummary.tea15Count} cups` },
-            { label: '₹20 Tea', value: `${acceptedSummary.tea20Count} cups` },
-            { label: 'Gathiya (₹5)', value: `${acceptedSummary.gathiyaPackets} pkts` },
-            { label: 'Wafers (₹5)', value: `${acceptedSummary.wafersPackets} pkts` },
-          ].map((tile) => (
-            <div
-              key={tile.label}
-              className="p-3 rounded-xl bg-[#101C30]/80 border border-[#FFFFFF18]"
-            >
-              <p className="text-[11px] uppercase tracking-wider text-[#A8B3C4]">
-                {tile.label}
-              </p>
-              <p className="text-lg font-bold text-[#F4F6FA] mt-0.5">{tile.value}</p>
-            </div>
-          ))}
-        </div>
-
         {acceptedOrders.length === 0 ? (
-          <p className="text-sm text-[#A8B3C4]">No accepted orders for {selectedDate} yet.</p>
+          <p className="text-sm text-[#A8B3C4] py-4">
+            No accepted orders for {selectedDate} yet.
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
@@ -396,65 +293,30 @@ export function AdminDashboard() {
                     </td>
                     <td className="py-2.5 pr-3 text-[#A8B3C4]">{o.gathiya_qty}</td>
                     <td className="py-2.5 pr-3 text-[#A8B3C4]">{o.wafers_qty}</td>
-                    <td className="py-2.5 text-right font-bold text-[#55C99A]">
+                    <td className="py-2.5 text-right font-bold text-[#DCE3EC]">
                       ₹{o.total_amount}
                     </td>
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-
-      {/* 3. Previous Daily Summaries */}
-      <Card
-        title="Previous Daily Summaries"
-        subtitle="Click any date to inspect its preserved orders"
-      >
-        {previousDays.length === 0 ? (
-          <p className="text-sm text-[#A8B3C4]">No previous daily summaries yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-[#FFFFFF14] text-[11px] font-semibold text-[#AAB7C8] uppercase tracking-wider">
-                  <th className="py-2.5 pr-3">Date</th>
-                  <th className="py-2.5 pr-3">Orders</th>
-                  <th className="py-2.5 pr-3">Tea (10/15/20)</th>
-                  <th className="py-2.5 pr-3">Snacks (G/W)</th>
-                  <th className="py-2.5 pr-3">Status</th>
-                  <th className="py-2.5 text-right">Total</th>
+              <tfoot>
+                <tr className="border-t-2 border-[#FFFFFF28] bg-[#101C30]/90 font-bold text-[#F4F6FA]">
+                  <td className="py-3 pr-3 text-xs uppercase tracking-wider text-[#8FAFD4]">
+                    GT
+                  </td>
+                  <td className="py-3 pr-3 text-xs text-[#A8B3C4]">
+                    {gt.orderCount} orders
+                  </td>
+                  <td className="py-3 pr-3 text-xs text-[#DCE3EC]">
+                    ₹10:{gt.tea10Count} &middot; ₹15:{gt.tea15Count} &middot; ₹20:{gt.tea20Count}
+                  </td>
+                  <td className="py-3 pr-3 text-[#F4F6FA]">{gt.gathiyaPackets}</td>
+                  <td className="py-3 pr-3 text-[#F4F6FA]">{gt.wafersPackets}</td>
+                  <td className="py-3 text-right text-base text-[#55C99A]">
+                    ₹{gt.totalAmount}
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-[#FFFFFF10]">
-                {previousDays.map((d) => (
-                  <tr
-                    key={d.orderDate}
-                    onClick={() => setSelectedDate(d.orderDate)}
-                    className="hover:bg-[#FFFFFF08] cursor-pointer transition-colors"
-                  >
-                    <td className="py-2.5 pr-3 font-mono text-xs text-[#8FAFD4]">
-                      {d.orderDate}
-                    </td>
-                    <td className="py-2.5 pr-3 text-[#F4F6FA]">{d.acceptedCount}</td>
-                    <td className="py-2.5 pr-3 text-[#A8B3C4]">
-                      {d.tea10Count} / {d.tea15Count} / {d.tea20Count}
-                    </td>
-                    <td className="py-2.5 pr-3 text-[#A8B3C4]">
-                      {d.gathiyaPackets} / {d.wafersPackets}
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      <Badge tone={d.dayStatus === 'closed' ? 'platinum' : 'success'}>
-                        {d.dayStatus}
-                      </Badge>
-                    </td>
-                    <td className="py-2.5 text-right font-bold text-[#DCE3EC]">
-                      ₹{d.totalAmount}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
+              </tfoot>
             </table>
           </div>
         )}
