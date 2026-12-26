@@ -19,3 +19,6 @@ frontend/android/.gradle/
 frontend/android/build/
 frontend/android/app/build/
 output/*.apk
+
+# Local Netlify folder
+.netlify

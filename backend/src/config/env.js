@@ -3,7 +3,8 @@ const dotenv = require('dotenv');
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
-const databaseUrl = process.env.DATABASE_URL || '';
+const databaseUrl =
+  process.env.DATABASE_URL || process.env.NETLIFY_DATABASE_URL || '';
 const dbType =
   process.env.DB_TYPE ||
   (databaseUrl.startsWith('postgres') ? 'postgres' : 'sqlite');
