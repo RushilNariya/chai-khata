@@ -24,6 +24,7 @@ const SNACK_QTYS = [0, 1, 2, 3];
 
 export function MemberDashboard() {
   const [data, setData] = useState(null);
+  const [orderHistory, setOrderHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -37,8 +38,12 @@ export function MemberDashboard() {
   const loadDashboard = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const res = await apiRequest('/member/dashboard');
+      const [res, hist] = await Promise.all([
+        apiRequest('/member/dashboard'),
+        apiRequest('/orders/history'),
+      ]);
       setData(res);
+      setOrderHistory(hist.orders || []);
       setError('');
     } catch (err) {
       if (!silent) setError(err.message || 'Failed to load dashboard');
@@ -422,6 +427,59 @@ export function MemberDashboard() {
           </form>
         </Card>
       )}
+
+      {/* Ordered List (Recent Orders History) */}
+      <Card
+        title="My Ordered List"
+        subtitle="Your recent daily requests and their approval status"
+      >
+        {orderHistory.length === 0 ? (
+          <p className="text-sm text-[#A8B3C4] py-4">No orders submitted yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-[#FFFFFF14] text-[11px] font-semibold text-[#AAB7C8] uppercase tracking-wider">
+                  <th className="py-3 pr-4">Date</th>
+                  <th className="py-3 pr-4">Tea</th>
+                  <th className="py-3 pr-4">Gathiya</th>
+                  <th className="py-3 pr-4">Wafers</th>
+                  <th className="py-3 pr-4">Status</th>
+                  <th className="py-3 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#FFFFFF10]">
+                {orderHistory.map((ord) => {
+                  const tone =
+                    ord.status === 'accepted'
+                      ? 'success'
+                      : ord.status === 'rejected'
+                        ? 'danger'
+                        : 'warning';
+                  return (
+                    <tr key={ord.id} className="hover:bg-[#FFFFFF05] transition-colors">
+                      <td className="py-2.5 pr-4 font-mono text-xs text-[#F4F6FA]">
+                        {ord.order_date}
+                      </td>
+                      <td className="py-2.5 pr-4 text-[#DCE3EC]">
+                        {ord.tea_price > 0 ? `₹${ord.tea_price}` : 'None'}
+                      </td>
+                      <td className="py-2.5 pr-4 text-[#A8B3C4]">{ord.gathiya_qty} pkt</td>
+                      <td className="py-2.5 pr-4 text-[#A8B3C4]">{ord.wafers_qty} pkt</td>
+                      <td className="py-2.5 pr-4">
+                        <Badge tone={tone}>{ord.status}</Badge>
+                      </td>
+                      <td className="py-2.5 text-right font-bold text-[#DCE3EC]">
+                        ₹{ord.total_amount}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

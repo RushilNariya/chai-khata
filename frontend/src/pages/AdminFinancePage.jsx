@@ -178,6 +178,10 @@ export function AdminFinancePage() {
             onChange={(e) => setMonth(e.target.value)}
             className="mp-input px-3 py-1.5 rounded-xl text-sm"
           />
+          <Button variant="secondary" size="sm" onClick={loadFinance}>
+            <RefreshCw className="w-3.5 h-3.5" />
+            Refresh
+          </Button>
         </div>
       </div>
 

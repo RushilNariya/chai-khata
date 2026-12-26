@@ -25,6 +25,26 @@ router.get('/today', async (req, res, next) => {
 });
 
 /**
+ * GET /api/orders/history
+ * Get the authenticated member's recent orders list (pending, accepted, rejected).
+ */
+router.get('/history', async (req, res, next) => {
+  try {
+    const orders = await db.query(
+      `SELECT id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status, reviewed_at, created_at
+       FROM daily_orders
+       WHERE member_id = ?
+       ORDER BY order_date DESC, id DESC
+       LIMIT 30`,
+      [req.user.id]
+    );
+    res.json({ orders });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * POST /api/orders
  * Submit today's order (one request per member per day).
  */

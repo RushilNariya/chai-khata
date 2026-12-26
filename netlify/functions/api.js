@@ -1,13 +1,21 @@
-try {
-  const { getConnectionString } = require('@netlify/database');
-  const conn = getConnectionString();
-  if (conn && !process.env.DATABASE_URL) {
-    process.env.NETLIFY_DB_URL = conn;
+let cachedHandler = null;
+
+exports.handler = async (event, context) => {
+  if (!process.env.DATABASE_URL && !process.env.NETLIFY_DB_URL) {
+    try {
+      const { getConnectionString } = require('@netlify/database');
+      const conn = getConnectionString();
+      if (conn) {
+        process.env.NETLIFY_DB_URL = conn;
+      }
+    } catch {
+      // Ignore if @netlify/database is not configured
+    }
   }
-} catch {
-  // Fallback to DATABASE_URL or SQLite if NETLIFY_DB_URL is unavailable
-}
 
-const handler = require('../../backend/src/serverless');
+  if (!cachedHandler) {
+    cachedHandler = require('../../backend/src/serverless');
+  }
 
-exports.handler = handler;
+  return cachedHandler(event, context);
+};
