@@ -83,17 +83,141 @@ router.get('/orders', async (req, res, next) => {
         ? req.query.date
         : getTodayDate();
 
-    const orders = await db.query(
-      `SELECT o.*, m.name AS member_name, m.username AS member_username, m.role AS member_role
-       FROM daily_orders o
-       JOIN members m ON m.id = o.member_id
-       WHERE o.order_date = ?
-       ORDER BY o.created_at ASC, o.id ASC`,
-      [orderDate]
-    );
+    const [orders, dayRow] = await Promise.all([
+      db.query(
+        `SELECT o.*, m.name AS member_name, m.username AS member_username, m.role AS member_role
+         FROM daily_orders o
+         JOIN members m ON m.id = o.member_id
+         WHERE o.order_date = ?
+         ORDER BY o.id ASC`,
+        [orderDate]
+      ),
+      db.get('SELECT status, closed_at FROM daily_accounts WHERE account_date = ?', [
+        orderDate,
+      ]),
+    ]);
 
     const summary = buildShopkeeperSummary(orders);
-    res.json({ orderDate, orders, summary });
+    res.json({
+      orderDate,
+      dayStatus: dayRow?.status || 'open',
+      closedAt: dayRow?.closed_at || null,
+      orders,
+      summary,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/admin/day/close
+ * Close today's (or specified date's) account while preserving all orders and balances.
+ */
+router.post('/day/close', async (req, res, next) => {
+  try {
+    const rawDate = req.body?.date;
+    const accountDate =
+      typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+        ? rawDate
+        : getTodayDate();
+
+    const existing = await db.get(
+      'SELECT status FROM daily_accounts WHERE account_date = ?',
+      [accountDate]
+    );
+    if (existing?.status === 'closed') {
+      return res.status(409).json({ error: `Account for ${accountDate} is already closed.` });
+    }
+
+    const nowExpr = db.type === 'postgres' ? 'NOW()' : "datetime('now')";
+    if (existing) {
+      await db.run(
+        `UPDATE daily_accounts SET status = 'closed', closed_by = ?, closed_at = ${nowExpr} WHERE account_date = ?`,
+        [req.user.id, accountDate]
+      );
+    } else {
+      await db.run(
+        `INSERT INTO daily_accounts (account_date, status, closed_by, closed_at) VALUES (?, 'closed', ?, ${nowExpr})`,
+        [accountDate, req.user.id]
+      );
+    }
+
+    return res.json({
+      message: `Closed account for ${accountDate}. All orders and balances are preserved.`,
+      accountDate,
+      dayStatus: 'closed',
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/admin/day/reopen
+ * Authorized Admin reopening of a closed date.
+ */
+router.post('/day/reopen', async (req, res, next) => {
+  try {
+    const rawDate = req.body?.date;
+    const accountDate =
+      typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+        ? rawDate
+        : getTodayDate();
+
+    await db.run(
+      "UPDATE daily_accounts SET status = 'open', closed_by = NULL, closed_at = NULL WHERE account_date = ?",
+      [accountDate]
+    );
+
+    return res.json({
+      message: `Reopened account for ${accountDate}.`,
+      accountDate,
+      dayStatus: 'open',
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * GET /api/admin/day/history
+ * Efficient aggregated previous daily summaries from accepted orders.
+ */
+router.get('/day/history', async (_req, res, next) => {
+  try {
+    const rows = await db.query(
+      `SELECT
+         o.order_date,
+         COUNT(*) AS accepted_count,
+         SUM(CASE WHEN o.tea_price = 10 THEN 1 ELSE 0 END) AS tea10_count,
+         SUM(CASE WHEN o.tea_price = 15 THEN 1 ELSE 0 END) AS tea15_count,
+         SUM(CASE WHEN o.tea_price = 20 THEN 1 ELSE 0 END) AS tea20_count,
+         COALESCE(SUM(o.gathiya_qty), 0) AS gathiya_packets,
+         COALESCE(SUM(o.wafers_qty), 0) AS wafers_packets,
+         COALESCE(SUM(o.total_amount), 0) AS total_amount,
+         COALESCE(d.status, 'open') AS day_status
+       FROM daily_orders o
+       LEFT JOIN daily_accounts d ON d.account_date = o.order_date
+       WHERE o.status = 'accepted'
+       GROUP BY o.order_date, d.status
+       ORDER BY o.order_date DESC
+       LIMIT 30`
+    );
+
+    res.json({
+      days: rows.map((r) => ({
+        orderDate: r.order_date,
+        dayStatus: r.day_status,
+        acceptedCount: Number(r.accepted_count),
+        tea10Count: Number(r.tea10_count),
+        tea15Count: Number(r.tea15_count),
+        tea20Count: Number(r.tea20_count),
+        gathiyaPackets: Number(r.gathiya_packets),
+        wafersPackets: Number(r.wafers_packets),
+        totalAmount: Number(r.total_amount),
+      })),
+    });
   } catch (err) {
     next(err);
   }
@@ -121,6 +245,17 @@ router.post('/orders/:id/accept', async (req, res, next) => {
         return {
           status: 409,
           error: `Order has already been ${existing.status}. Duplicate acceptance is not allowed.`,
+        };
+      }
+
+      const dayRow = await tx.get(
+        'SELECT status FROM daily_accounts WHERE account_date = ?',
+        [existing.order_date]
+      );
+      if (dayRow?.status === 'closed') {
+        return {
+          status: 409,
+          error: `Account for ${existing.order_date} is closed. Reopen it before accepting orders.`,
         };
       }
 
@@ -234,6 +369,16 @@ router.post('/orders/accept-all', async (req, res, next) => {
         : getTodayDate();
 
     const result = await db.transaction(async (tx) => {
+      const dayRow = await tx.get(
+        'SELECT status FROM daily_accounts WHERE account_date = ?',
+        [orderDate]
+      );
+      if (dayRow?.status === 'closed') {
+        return {
+          error: `Account for ${orderDate} is closed. Reopen it before accepting orders.`,
+        };
+      }
+
       const pendingOrders = await tx.query(
         "SELECT * FROM daily_orders WHERE order_date = ? AND status = 'pending' ORDER BY id ASC",
         [orderDate]
@@ -273,6 +418,9 @@ router.post('/orders/accept-all', async (req, res, next) => {
       return { acceptedCount, totalAcceptedAmount };
     });
 
+    if (result.error) {
+      return res.status(409).json({ error: result.error });
+    }
     if (result.acceptedCount > 0) {
       triggerBackgroundSync();
     }

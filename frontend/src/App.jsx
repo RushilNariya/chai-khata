@@ -7,7 +7,6 @@ import { LoginPage } from './pages/LoginPage';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { AdminFinancePage } from './pages/AdminFinancePage';
 import { MemberDashboard } from './pages/MemberDashboard';
-import { MemberKhataPage } from './pages/MemberKhataPage';
 import { ProfilePage } from './pages/ProfilePage';
 
 function AppContent() {
@@ -88,7 +87,6 @@ function AppContent() {
       {effectiveTab === 'admin' && isAdmin && <AdminDashboard />}
       {effectiveTab === 'finance' && isAdmin && <AdminFinancePage />}
       {effectiveTab === 'member' && <MemberDashboard />}
-      {effectiveTab === 'khata' && <MemberKhataPage />}
       {effectiveTab === 'profile' && <ProfilePage />}
     </AppLayout>
   );

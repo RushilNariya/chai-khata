@@ -1,8 +1,8 @@
 # Chai Khata – Development Progress
 
 ## Current Status
-- **Active Epic:** Epic 5 – Midnight Platinum Luxury UI Transformation (**COMPLETED**)
-- **Overall Progress:** Epics 1–5 Complete
+- **Active Epic:** Epic 6 – Chai Khata Functionality Optimization (**COMPLETED**)
+- **Overall Progress:** Epics 1–6 Complete & Verified
 
 ---
 
@@ -210,3 +210,27 @@
 - Version: `1.0.0` (`versionCode 1`)
 - Release Keystore: `frontend/android/app/chai-khata-release.keystore` + `frontend/android/keystore.properties` wired in `frontend/android/app/build.gradle`
 - Midnight Platinum `dist/` assets synced into `frontend/android/app/src/main/assets/public`
+
+---
+
+## Epic 6: Chai Khata Functionality Optimization
+
+### Summary of Changes
+1. **Removed Unnecessary Complexity:**
+   - Merged Member Khata into the single **My Orders** view (`My Current Outstanding`, `Give Order`, `My Pending Orders`, `My Order History`).
+   - Simplified Admin navigation to **Admin Orders** (Pending Requests, Today's Cumulative Accepted Summary, Close Today's Account, Previous Daily Summaries) and **Balances & Pay** (Shopkeeper Remaining Amount + `I Paid This Amount` + Individual Member Balances).
+   - Removed confusing manual summary clearing; replaced with date-based daily accounting and `CLOSE TODAY'S ACCOUNT` / `Reopen Day`.
+2. **Multiple Orders Per Member Per Day & Cumulative Daily Summary:**
+   - Removed `UNIQUE(member_id, order_date)` from `daily_orders` (with automatic SQLite & PostgreSQL migration).
+   - `GET /api/admin/orders` calculates the cumulative summary from ALL accepted orders for the selected date.
+3. **Database Performance & Opening Balances:**
+   - Added `opening_balance` to `members` and `shopkeeper_settings`, plus `daily_accounts` (`open` / `closed`).
+   - Added indexes on `daily_orders(order_date, status)`, `daily_orders(member_id, order_date)`, `expenses(member_id, expense_date)`, `expenses(expense_date)`, and `shopkeeper_payments(payment_date)`.
+   - Consolidated queries with `Promise.all` and SQL `GROUP BY` aggregations.
+   - Backed up local DB to `backend/data/backups/chai_khata_pre_epic6.db` and ran `resetOperationalDatabase()`.
+4. **Optimistic UI & IST Alignment:**
+   - Added optimistic UI updates on Accept, Reject, Accept All, and Cancel.
+   - Aligned all frontend & backend dates to `Asia/Kolkata` (IST).
+
+### Verification Results
+- `cd backend && npm test`: **23/23 tests passed** (Epics 1–4: 17 tests + Epic 6 Scenarios A–H: 6 tests).

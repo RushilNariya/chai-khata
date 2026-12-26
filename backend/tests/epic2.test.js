@@ -114,14 +114,15 @@ test('Member can submit, edit, cancel, and re-submit a Pending order (1 per day)
   assert.equal(submit.data.order.total_amount, 25); // 10 + 2*5 + 1*5
   assert.equal(submit.data.order.status, 'pending');
 
-  // Second order same day blocked
-  const dup = await request(
+  // Second order same day is now allowed (Epic 6: multiple orders per member per day)
+  const secondOrder = await request(
     'POST',
     '/api/orders',
     { tea_price: 15, gathiya_qty: 0, wafers_qty: 0 },
     tokens.aryan
   );
-  assert.equal(dup.status, 409);
+  assert.equal(secondOrder.status, 201);
+  await request('DELETE', `/api/orders/${secondOrder.data.order.id}`, null, tokens.aryan);
 
   // Edit pending order
   const orderId = submit.data.order.id;

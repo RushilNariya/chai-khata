@@ -31,18 +31,25 @@ router.get('/my', async (req, res, next) => {
         ? req.query.endDate
         : null;
 
-    const todayRow = await db.get(
-      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ? AND expense_date = ?',
-      [req.user.id, today]
-    );
-    const monthRow = await db.get(
-      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ? AND expense_date LIKE ?',
-      [req.user.id, `${month}%`]
-    );
-    const allTimeRow = await db.get(
-      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ?',
-      [req.user.id]
-    );
+    const [memberRow, todayRow, monthRow, allTimeRow] = await Promise.all([
+      db.get('SELECT opening_balance FROM members WHERE id = ?', [req.user.id]),
+      db.get(
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ? AND expense_date = ?',
+        [req.user.id, today]
+      ),
+      db.get(
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ? AND expense_date LIKE ?',
+        [req.user.id, `${month}%`]
+      ),
+      db.get(
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ?',
+        [req.user.id]
+      ),
+    ]);
+
+    const openingBalance = Number(memberRow?.opening_balance || 0);
+    const newAcceptedExpenses = Number(allTimeRow?.total || 0);
+    const currentOutstanding = openingBalance + newAcceptedExpenses;
 
     const conditions = ['member_id = ?'];
     const params = [req.user.id];
@@ -69,7 +76,10 @@ router.get('/my', async (req, res, next) => {
       totals: {
         dailyExpense: Number(todayRow?.total || 0),
         monthlyExpense: Number(monthRow?.total || 0),
-        allTimeExpense: Number(allTimeRow?.total || 0),
+        openingBalance,
+        newAcceptedExpenses,
+        currentOutstanding,
+        allTimeExpense: currentOutstanding,
       },
       history,
     });
@@ -102,43 +112,58 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
         ? req.query.endDate
         : null;
 
-    const todayRow = await db.get(
-      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE expense_date = ?',
-      [today]
-    );
-    const monthRow = await db.get(
-      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE expense_date LIKE ?',
-      [`${month}%`]
-    );
-    const allTimeRow = await db.get(
-      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses'
-    );
-    const paidRow = await db.get(
-      'SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments'
-    );
+    const [todayRow, monthRow, allTimeRow, paidRow, skRow, members, memberAggRows] =
+      await Promise.all([
+        db.get(
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE expense_date = ?',
+          [today]
+        ),
+        db.get(
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE expense_date LIKE ?',
+          [`${month}%`]
+        ),
+        db.get('SELECT COALESCE(SUM(amount), 0) AS total FROM expenses'),
+        db.get('SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments'),
+        db.get('SELECT opening_balance FROM shopkeeper_settings WHERE id = 1'),
+        db.query(
+          'SELECT id, username, name, role, opening_balance FROM members ORDER BY id ASC'
+        ),
+        db.query(
+          `SELECT
+             member_id,
+             COUNT(*) AS order_count,
+             COALESCE(SUM(CASE WHEN expense_date = ? THEN amount ELSE 0 END), 0) AS today_total,
+             COALESCE(SUM(CASE WHEN expense_date LIKE ? THEN amount ELSE 0 END), 0) AS month_total,
+             COALESCE(SUM(amount), 0) AS all_total
+           FROM expenses
+           GROUP BY member_id`,
+          [today, `${month}%`]
+        ),
+      ]);
 
-    const totalBill = Number(allTimeRow?.total || 0);
+    const shopkeeperOpening = Number(skRow?.opening_balance || 0);
+    const totalBill = shopkeeperOpening + Number(allTimeRow?.total || 0);
     const totalPaid = Number(paidRow?.total || 0);
     const pendingAmount = totalBill - totalPaid;
 
-    // Member-wise summary
-    const members = await db.query(
-      'SELECT id, username, name, role FROM members ORDER BY id ASC'
-    );
-    const allExpenses = await db.query('SELECT * FROM expenses');
-
+    const aggMap = new Map(memberAggRows.map((r) => [r.member_id, r]));
     const memberSummaries = members.map((m) => {
-      const mExp = allExpenses.filter((e) => e.member_id === m.id);
+      const agg = aggMap.get(m.id);
+      const openingBalance = Number(m.opening_balance || 0);
+      const newAcceptedExpenses = Number(agg?.all_total || 0);
+      const currentOutstanding = openingBalance + newAcceptedExpenses;
       return {
-        ...m,
-        todayExpense: mExp
-          .filter((e) => e.expense_date === today)
-          .reduce((s, e) => s + Number(e.amount), 0),
-        monthlyExpense: mExp
-          .filter((e) => String(e.expense_date).startsWith(month))
-          .reduce((s, e) => s + Number(e.amount), 0),
-        allTimeExpense: mExp.reduce((s, e) => s + Number(e.amount), 0),
-        orderCount: mExp.length,
+        id: m.id,
+        username: m.username,
+        name: m.name,
+        role: m.role,
+        openingBalance,
+        newAcceptedExpenses,
+        currentOutstanding,
+        todayExpense: Number(agg?.today_total || 0),
+        monthlyExpense: Number(agg?.month_total || 0),
+        allTimeExpense: currentOutstanding,
+        orderCount: Number(agg?.order_count || 0),
       };
     });
 
@@ -164,6 +189,10 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
        WHERE ${conditions.join(' AND ')}
        ORDER BY e.expense_date DESC, e.id DESC`,
       params
+    );
+
+    const allExpenses = await db.query(
+      'SELECT expense_date, tea_price, gathiya_qty, wafers_qty, amount FROM expenses'
     );
 
     // Monthly report aggregation
@@ -218,20 +247,19 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
  */
 router.get('/admin/payments', requireRole('admin'), async (_req, res, next) => {
   try {
-    const billRow = await db.get(
-      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses'
-    );
-    const paidRow = await db.get(
-      'SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments'
-    );
-    const payments = await db.query(
-      `SELECT p.*, m.name AS recorded_by_name
-       FROM shopkeeper_payments p
-       JOIN members m ON m.id = p.recorded_by
-       ORDER BY p.payment_date DESC, p.id DESC`
-    );
+    const [skRow, billRow, paidRow, payments] = await Promise.all([
+      db.get('SELECT opening_balance FROM shopkeeper_settings WHERE id = 1'),
+      db.get('SELECT COALESCE(SUM(amount), 0) AS total FROM expenses'),
+      db.get('SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments'),
+      db.query(
+        `SELECT p.*, m.name AS recorded_by_name
+         FROM shopkeeper_payments p
+         JOIN members m ON m.id = p.recorded_by
+         ORDER BY p.payment_date DESC, p.id DESC`
+      ),
+    ]);
 
-    const totalBill = Number(billRow?.total || 0);
+    const totalBill = Number(skRow?.opening_balance || 0) + Number(billRow?.total || 0);
     const totalPaid = Number(paidRow?.total || 0);
 
     res.json({
@@ -273,13 +301,12 @@ router.post('/admin/payments', requireRole('admin'), async (req, res, next) => {
     }
 
     const result = await db.transaction(async (tx) => {
-      const billRow = await tx.get(
-        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses'
-      );
-      const paidRow = await tx.get(
-        'SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments'
-      );
-      const totalBill = Number(billRow?.total || 0);
+      const [skRow, billRow, paidRow] = await Promise.all([
+        tx.get('SELECT opening_balance FROM shopkeeper_settings WHERE id = 1'),
+        tx.get('SELECT COALESCE(SUM(amount), 0) AS total FROM expenses'),
+        tx.get('SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments'),
+      ]);
+      const totalBill = Number(skRow?.opening_balance || 0) + Number(billRow?.total || 0);
       const totalPaid = Number(paidRow?.total || 0);
       const pendingAmount = totalBill - totalPaid;
 

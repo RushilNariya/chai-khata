@@ -9,16 +9,27 @@ router.use(authenticateJWT);
 
 /**
  * GET /api/orders/today
- * Get the authenticated member's order for today.
+ * Get all orders submitted today by the authenticated member + day open/closed status.
  */
 router.get('/today', async (req, res, next) => {
   try {
     const orderDate = getTodayDate();
-    const order = await db.get(
-      'SELECT * FROM daily_orders WHERE member_id = ? AND order_date = ?',
-      [req.user.id, orderDate]
-    );
-    res.json({ orderDate, order });
+    const [orders, dayRow] = await Promise.all([
+      db.query(
+        'SELECT * FROM daily_orders WHERE member_id = ? AND order_date = ? ORDER BY id DESC',
+        [req.user.id, orderDate]
+      ),
+      db.get('SELECT status, closed_at FROM daily_accounts WHERE account_date = ?', [
+        orderDate,
+      ]),
+    ]);
+    res.json({
+      orderDate,
+      dayStatus: dayRow?.status || 'open',
+      orders,
+      // Backward-compatible latest order reference
+      order: orders[0] || null,
+    });
   } catch (err) {
     next(err);
   }
@@ -35,7 +46,7 @@ router.get('/history', async (req, res, next) => {
        FROM daily_orders
        WHERE member_id = ?
        ORDER BY order_date DESC, id DESC
-       LIMIT 30`,
+       LIMIT 40`,
       [req.user.id]
     );
     res.json({ orders });
@@ -46,7 +57,7 @@ router.get('/history', async (req, res, next) => {
 
 /**
  * POST /api/orders
- * Submit today's order (one request per member per day).
+ * Submit a new order for today (multiple orders per member per day are allowed).
  */
 router.post('/', async (req, res, next) => {
   try {
@@ -56,14 +67,13 @@ router.post('/', async (req, res, next) => {
     }
 
     const orderDate = getTodayDate();
-    const existing = await db.get(
-      'SELECT id, status FROM daily_orders WHERE member_id = ? AND order_date = ?',
-      [req.user.id, orderDate]
+    const dayRow = await db.get(
+      'SELECT status FROM daily_accounts WHERE account_date = ?',
+      [orderDate]
     );
-
-    if (existing) {
+    if (dayRow?.status === 'closed') {
       return res.status(409).json({
-        error: 'You have already submitted an order for today.',
+        error: "Today's account is already closed. Ask Admin to reopen it before placing new orders.",
       });
     }
 
@@ -85,7 +95,7 @@ router.post('/', async (req, res, next) => {
     ]);
 
     return res.status(201).json({
-      message: 'Daily order submitted successfully',
+      message: 'Order submitted',
       order: created,
     });
   } catch (err) {
@@ -149,7 +159,7 @@ router.put('/:id', async (req, res, next) => {
       orderId,
     ]);
     return res.json({
-      message: 'Pending order updated successfully',
+      message: 'Pending order updated',
       order: updated,
     });
   } catch (err) {
@@ -194,7 +204,7 @@ router.delete('/:id', async (req, res, next) => {
       });
     }
 
-    return res.json({ message: 'Pending order cancelled successfully' });
+    return res.json({ message: 'Pending order cancelled' });
   } catch (err) {
     return next(err);
   }

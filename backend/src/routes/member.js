@@ -9,39 +9,69 @@ router.use(authenticateJWT);
 
 /**
  * GET /api/member/dashboard
- * Member dashboard summary (integrates today's order status from Epic 2).
+ * Fast, consolidated Member dashboard endpoint:
+ * - Member opening_balance + new accepted expenses = currentOutstanding
+ * - Today's orders list + day open/closed status
  */
 router.get('/dashboard', async (req, res, next) => {
   try {
-    const dbHealthy = await db.healthCheck();
     const todayDate = getTodayDate();
-    const todayOrder = await db.get(
-      'SELECT * FROM daily_orders WHERE member_id = ? AND order_date = ?',
-      [req.user.id, todayDate]
-    );
-
-    const allTimeRow = await db.get(
-      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ?',
-      [req.user.id]
-    );
     const monthPrefix = todayDate.slice(0, 7);
-    const monthRow = await db.get(
-      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ? AND expense_date LIKE ?',
-      [req.user.id, `${monthPrefix}%`]
-    );
+
+    const [memberRow, todayOrders, allOrders, expSumRow, monthRow, dayRow] =
+      await Promise.all([
+        db.get('SELECT opening_balance FROM members WHERE id = ?', [req.user.id]),
+        db.query(
+          'SELECT * FROM daily_orders WHERE member_id = ? AND order_date = ? ORDER BY id DESC',
+          [req.user.id, todayDate]
+        ),
+        db.query(
+          `SELECT id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status, reviewed_at, created_at
+           FROM daily_orders
+           WHERE member_id = ?
+           ORDER BY order_date DESC, id DESC
+           LIMIT 30`,
+          [req.user.id]
+        ),
+        db.get(
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ?',
+          [req.user.id]
+        ),
+        db.get(
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ? AND expense_date LIKE ?',
+          [req.user.id, `${monthPrefix}%`]
+        ),
+        db.get('SELECT status FROM daily_accounts WHERE account_date = ?', [
+          todayDate,
+        ]),
+      ]);
+
+    const openingBalance = Number(memberRow?.opening_balance || 0);
+    const newAcceptedExpenses = Number(expSumRow?.total || 0);
+    const currentOutstanding = openingBalance + newAcceptedExpenses;
+    const todayAcceptedTotal = todayOrders
+      .filter((o) => o.status === 'accepted')
+      .reduce((s, o) => s + Number(o.total_amount), 0);
 
     res.json({
       member: req.user,
       system: {
-        dbConnected: dbHealthy,
+        dbConnected: true,
       },
       summary: {
         todayOrderDate: todayDate,
-        todayOrderStatus: todayOrder ? todayOrder.status : null,
-        todayOrder,
+        dayStatus: dayRow?.status || 'open',
+        todayOrderStatus: todayOrders[0]?.status || null,
+        todayOrder: todayOrders[0] || null,
+        todayOrders,
+        todayAcceptedTotal,
+        openingBalance,
+        newAcceptedExpenses,
+        currentOutstanding,
         monthlyExpense: Number(monthRow?.total || 0),
-        allTimeExpense: Number(allTimeRow?.total || 0),
+        allTimeExpense: currentOutstanding,
       },
+      orderHistory: allOrders,
     });
   } catch (err) {
     next(err);
