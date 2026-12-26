@@ -11,14 +11,13 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
+import { getTodayIST } from '../utils/date';
 import { Alert, Badge, Button, Card, Spinner } from '../components/ui/CommonUI';
 
 export function AdminDashboard() {
   const [overview, setOverview] = useState(null);
   const [ordersData, setOrdersData] = useState(null);
-  const [selectedDate, setSelectedDate] = useState(
-    () => new Date().toLocaleDateString('en-CA')
-  );
+  const [selectedDate, setSelectedDate] = useState(() => getTodayIST());
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');

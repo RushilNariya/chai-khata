@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, IndianRupee, Receipt, Wallet } from 'lucide-react';
 import { apiRequest } from '../api/client';
+import { getCurrentMonthIST } from '../utils/date';
 import { Alert, Button, Card, Spinner } from '../components/ui/CommonUI';
 
 export function MemberKhataPage() {
-  const [month, setMonth] = useState(() => new Date().toLocaleDateString('en-CA').slice(0, 7));
+  const [month, setMonth] = useState(() => getCurrentMonthIST());
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [data, setData] = useState(null);
@@ -33,6 +34,8 @@ export function MemberKhataPage() {
 
   useEffect(() => {
     loadKhata();
+    const interval = setInterval(loadKhata, 15000);
+    return () => clearInterval(interval);
   }, [loadKhata]);
 
   if (loading && !data) {

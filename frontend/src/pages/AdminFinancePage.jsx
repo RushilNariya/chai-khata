@@ -10,10 +10,11 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiDownload, apiRequest, apiUpload } from '../api/client';
+import { getCurrentMonthIST, getTodayIST } from '../utils/date';
 import { Alert, Badge, Button, Card, Spinner } from '../components/ui/CommonUI';
 
 export function AdminFinancePage() {
-  const [month, setMonth] = useState(() => new Date().toLocaleDateString('en-CA').slice(0, 7));
+  const [month, setMonth] = useState(() => getCurrentMonthIST());
   const [memberFilter, setMemberFilter] = useState('');
   const [overview, setOverview] = useState(null);
   const [paymentsData, setPaymentsData] = useState(null);
@@ -23,7 +24,7 @@ export function AdminFinancePage() {
 
   // Payment form
   const [payAmount, setPayAmount] = useState('');
-  const [payDate, setPayDate] = useState(() => new Date().toLocaleDateString('en-CA'));
+  const [payDate, setPayDate] = useState(() => getTodayIST());
   const [payMode, setPayMode] = useState('cash');
   const [payNote, setPayNote] = useState('');
   const [paying, setPaying] = useState(false);
@@ -35,9 +36,9 @@ export function AdminFinancePage() {
   const [syncingSheets, setSyncingSheets] = useState(false);
   const fileInputRef = useRef(null);
 
-  const loadFinance = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const loadFinance = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    if (!silent) setError('');
     try {
       const params = new URLSearchParams();
       if (month) params.set('month', month);
@@ -52,14 +53,16 @@ export function AdminFinancePage() {
       setPaymentsData(pay);
       setSheetsStatus(sheets);
     } catch (err) {
-      setError(err.message || 'Failed to load financial data');
+      if (!silent) setError(err.message || 'Failed to load financial data');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [month, memberFilter]);
 
   useEffect(() => {
-    loadFinance();
+    loadFinance(false);
+    const interval = setInterval(() => loadFinance(true), 15000);
+    return () => clearInterval(interval);
   }, [loadFinance]);
 
   const handleRecordPayment = async (e) => {
@@ -178,7 +181,7 @@ export function AdminFinancePage() {
             onChange={(e) => setMonth(e.target.value)}
             className="mp-input px-3 py-1.5 rounded-xl text-sm"
           />
-          <Button variant="secondary" size="sm" onClick={loadFinance}>
+          <Button variant="secondary" size="sm" onClick={() => loadFinance(false)}>
             <RefreshCw className="w-3.5 h-3.5" />
             Refresh
           </Button>
