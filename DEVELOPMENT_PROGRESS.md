@@ -1,0 +1,212 @@
+# Chai Khata – Development Progress
+
+## Current Status
+- **Active Epic:** Epic 5 – Midnight Platinum Luxury UI Transformation (**COMPLETED**)
+- **Overall Progress:** Epics 1–5 Complete
+
+---
+
+## Epic 1: Foundation, Database & Authentication
+
+### Task Checklist
+- [x] Task 1: Analyze the existing repository and `README.md`
+- [x] Task 2: Establish the frontend, backend, database, and Android-ready structure
+- [x] Task 3: Verify and configure the SQLite and PostgreSQL database layers (`backend/src/db/index.js`)
+- [x] Task 4: Verify the database schema and relationships (`backend/src/db/schema.js`)
+- [x] Task 5: Configure all six member accounts (`backend/src/db/seed.js`)
+- [x] Task 6: Implement secure PIN-based login (`bcryptjs` hashing + validation)
+- [x] Task 7: Implement JWT authentication (`jsonwebtoken` + `authenticateJWT` middleware)
+- [x] Task 8: Implement Admin and Member role-based authorization (`requireRole`)
+- [x] Task 9: Implement persistent login (`localStorage` token + `/api/auth/me` session restore)
+- [x] Task 10: Build the initial Admin dashboard (`frontend/src/pages/AdminDashboard.jsx`)
+- [x] Task 11: Build the initial Member dashboard (`frontend/src/pages/MemberDashboard.jsx`)
+- [x] Task 12: Implement profile information and PIN change functionality (`frontend/src/pages/ProfilePage.jsx`)
+- [x] Task 13: Establish common UI components and responsive navigation (`CommonUI.jsx`, `AppLayout.jsx`)
+- [x] Task 14: Verify API authentication and database connectivity (`backend/tests/epic1.test.js`)
+
+### Modified / Created Files
+- `README.md`
+- `DEVELOPMENT_PROGRESS.md`
+- `backend/package.json`, `backend/.env.example`, `backend/.env`
+- `backend/src/config/env.js`
+- `backend/src/db/index.js`, `backend/src/db/schema.js`, `backend/src/db/seed.js`
+- `backend/src/middleware/auth.js`
+- `backend/src/routes/auth.js`, `backend/src/routes/admin.js`, `backend/src/routes/member.js`
+- `backend/src/app.js`, `backend/src/server.js`
+- `backend/tests/epic1.test.js`
+- `frontend/package.json`, `frontend/vite.config.js`, `frontend/index.html`, `frontend/.env.example`, `frontend/.env`
+- `frontend/src/index.css`, `frontend/src/main.jsx`, `frontend/src/App.jsx`
+- `frontend/src/api/client.js`, `frontend/src/context/AuthContext.jsx`
+- `frontend/src/components/ui/CommonUI.jsx`, `frontend/src/components/layout/AppLayout.jsx`
+- `frontend/src/pages/LoginPage.jsx`, `frontend/src/pages/AdminDashboard.jsx`, `frontend/src/pages/MemberDashboard.jsx`, `frontend/src/pages/ProfilePage.jsx`
+
+### Database Changes
+- Created `members` table (`id`, `username`, `name`, `role`, `pin_hash`, `is_active`, `created_at`, `updated_at`) with dual SQLite & PostgreSQL DDL support.
+- Seeded 6 accounts (`member1` as `admin`, `member2`–`member6` as `member`, default PIN `1234` hashed with bcrypt).
+
+### API Changes
+- `GET /api/health` – DB connectivity & health status
+- `GET /api/auth/members` – Public member list for login selector
+- `POST /api/auth/login` – PIN-based login returning JWT
+- `GET /api/auth/me` – Authenticated session restoration
+- `PUT /api/auth/profile` – Update display name
+- `PUT /api/auth/change-pin` – Change own PIN
+- `GET /api/admin/overview` – Admin-only system & member overview
+- `PUT /api/admin/members/:id/reset-pin` – Admin-only PIN reset
+- `GET /api/member/dashboard` – Authenticated member dashboard summary
+
+### Verification Results
+- `cd backend && npm test`: **7/7 tests passed** (0 failed, 0 skipped).
+- `cd frontend && npm run build`: **Succeeded** (`vite build` produced `dist/` cleanly).
+
+### Known Bugs / Remaining Issues
+- PostgreSQL live instance was not tested in this local Windows environment (only SQLite was executed locally; PostgreSQL adapter is implemented and will be verified against a live PostgreSQL instance in Epic 4).
+- Capacitor Android integration is scheduled for Epic 4.
+
+---
+
+## Epic 2: Daily Ordering & Request Management
+
+### Task Checklist
+- [x] Task 1–5: Daily order submission UI with Tea (₹0/₹10/₹15/₹20), Gathiya (0–3), Wafers (0–3), and automatic price calculation
+- [x] Task 6–8: One request per day per member, edit Pending requests, cancel Pending requests
+- [x] Task 9–15: Admin dashboard request queue, individual Accept/Reject, Accept All, permanent lock on accepted/rejected orders, duplicate acceptance & duplicate expense prevention, review timestamps
+- [x] Task 16–19: Consolidated daily shopkeeper order summary (tea-wise quantities, snack totals, individual & grand totals) and automatic 15s dashboard polling
+
+### Modified / Created Files
+- `backend/src/db/schema.js` (added `daily_orders` and `expenses` tables)
+- `backend/src/utils/orders.js` (created pricing, validation, and shopkeeper summary helpers)
+- `backend/src/routes/orders.js` (created `/api/orders` member endpoints)
+- `backend/src/routes/admin.js` (added `/api/admin/orders`, `accept`, `reject`, `accept-all`)
+- `backend/src/routes/member.js` (integrated today's order status & expense summary)
+- `backend/src/app.js` (mounted `/api/orders`)
+- `backend/tests/epic2.test.js` (created Epic 2 test suite)
+- `frontend/src/pages/MemberDashboard.jsx` (added daily ordering, edit/cancel, locked status, auto-refresh)
+- `frontend/src/pages/AdminDashboard.jsx` (added consolidated shopkeeper summary, request queue, Accept/Reject/Accept All, auto-refresh)
+
+### Database Changes
+- Added `daily_orders` (`UNIQUE(member_id, order_date)`, status check `pending|accepted|rejected`, `reviewed_by`, `reviewed_at`).
+- Added `expenses` (`UNIQUE(order_id)` foreign key to `daily_orders(id)` to guarantee zero duplicate expense entries).
+
+### API Changes
+- `GET /api/orders/today`
+- `POST /api/orders`
+- `PUT /api/orders/:id`
+- `DELETE /api/orders/:id`
+- `GET /api/admin/orders?date=YYYY-MM-DD`
+- `POST /api/admin/orders/:id/accept`
+- `POST /api/admin/orders/:id/reject`
+- `POST /api/admin/orders/accept-all`
+
+### Verification Results
+- `cd backend && npm test`: **10/10 tests passed** (7 Epic 1 + 3 Epic 2; 0 failed, 0 skipped).
+- `cd frontend && npm run build`: **Succeeded** (`vite build` produced `dist/` cleanly).
+
+---
+
+## Epic 3: Khata, Expenses & Payment Management
+
+### Task Checklist
+- [x] Task 1–9: Automatic individual expense recording, member-wise Khata dashboards, daily/monthly/all-time/group-wide expenses, date-wise history, member-wise filtering, and accepted request integration
+- [x] Task 10–15: Shopkeeper payment recording, payment history, total bill / total paid / remaining pending calculation, and monthly expense reports
+- [x] Task 16–18: Excel `.xlsx` export, Excel backup restoration, and financial validation/transaction handling
+
+### Modified / Created Files
+- `backend/package.json` (added `exceljs`, `multer`)
+- `backend/src/db/schema.js` (added `shopkeeper_payments` table)
+- `backend/src/routes/khata.js` (created `/api/khata/my`, `/api/khata/admin/overview`, `/api/khata/admin/payments`)
+- `backend/src/routes/backup.js` (created `/api/backup/export` and `/api/backup/restore`)
+- `backend/src/app.js` (mounted `/api/khata` and `/api/backup`)
+- `backend/tests/epic3.test.js` (created Epic 3 test suite)
+- `frontend/src/api/client.js` (added `apiDownload` and `apiUpload` helpers)
+- `frontend/src/pages/MemberKhataPage.jsx` (created Member Khata view)
+- `frontend/src/pages/AdminFinancePage.jsx` (created Admin Khata, Shopkeeper Payments, Monthly Reports, & Excel Backup view)
+- `frontend/src/components/layout/AppLayout.jsx` & `frontend/src/App.jsx` (added `My Khata` & `Khata & Payments` navigation tabs)
+
+### Database Changes
+- Added `shopkeeper_payments` (`id`, `payment_date`, `amount`, `payment_mode`, `note`, `recorded_by`, `created_at`).
+
+### API Changes
+- `GET /api/khata/my`
+- `GET /api/khata/admin/overview`
+- `GET /api/khata/admin/payments`
+- `POST /api/khata/admin/payments`
+- `GET /api/backup/export`
+- `POST /api/backup/restore`
+
+### Verification Results
+- `cd backend && npm test`: **13/13 tests passed** (7 Epic 1 + 3 Epic 2 + 3 Epic 3; 0 failed, 0 skipped).
+- `cd frontend && npm run build`: **Succeeded** (`vite build` produced `dist/` cleanly).
+
+---
+
+## Epic 4: UI Polish, Security, Deployment & Android APK
+
+### Task Checklist
+- [x] Task 1–6: White & Navy Blue UI consistency, mobile responsiveness, loading/empty/success/error states, and reliable auto-refresh
+- [x] Task 7: Google Sheets live synchronization service (`backend/src/services/googleSheets.js`) + Admin UI controls
+- [x] Task 8–12: Security, RBAC, SQL injection, lifecycle, expense, and SQLite/PostgreSQL compatibility tests (`backend/tests/epic4.test.js`)
+- [x] Task 13–14: Cloud deployment (`render.yaml`, `backend/Dockerfile`) and production API URL config (`frontend/.env.production.example`)
+- [x] Task 15–18: Capacitor Android integration (`com.chaikhata.app`, `Chai Khata`), hardware back-button handler (`@capacitor/app`), persistent login, `npx cap sync android`
+- [x] Task 19–21: Release keystore generated (`chai-khata-release.keystore`) and `build.gradle` signing configured; Gradle APK assembly requires Android SDK (`ANDROID_HOME` not installed on this host)
+- [x] Task 22: Updated `README.md` with final setup, deployment, and APK build instructions
+
+### Modified / Created Files
+- `backend/.env.example` (added optional Google Sheets env vars)
+- `backend/src/services/googleSheets.js` (created Google Sheets live sync service)
+- `backend/src/routes/admin.js` & `backend/src/routes/khata.js` (triggered background Sheets sync on accept/payment + added `/api/admin/sheets/status` and `/api/admin/sheets/sync`)
+- `backend/Dockerfile` & `render.yaml` (created cloud deployment configs)
+- `backend/tests/epic4.test.js` (created Epic 4 security & sync test suite)
+- `frontend/capacitor.config.json` & `frontend/.env.production.example`
+- `frontend/src/App.jsx` (added `@capacitor/app` Android hardware back-button listener)
+- `frontend/src/pages/AdminFinancePage.jsx` (added Google Sheets Live Sync card)
+- `frontend/android/` (Capacitor Android project, `chai-khata-release.keystore`, `keystore.properties`, `app/build.gradle` release signing config)
+- `README.md` (updated with final architecture, deployment, and APK instructions)
+
+### Verification Results
+- `cd backend && npm test`: **17/17 tests passed** (Epic 1: 7, Epic 2: 3, Epic 3: 3, Epic 4: 4; 0 failed, 0 skipped).
+- `cd frontend && npm run build`: **Succeeded**.
+- `cd frontend && npx cap sync android`: **Succeeded**.
+
+### Remaining Environment Items
+- **Android SDK (`ANDROID_HOME`)** is not installed on this Windows host, so `./gradlew assembleDebug`, `./gradlew assembleRelease`, and physical Android device installation must be executed on a machine/CI runner with Android SDK installed.
+- **PostgreSQL & Google Sheets live credentials** were not connected to external cloud services locally; configuration files and adapters are in place for production deployment.
+
+---
+
+## Epic 5: Midnight Platinum Luxury UI Transformation
+
+### Task Checklist
+- [x] Defined Midnight Platinum design tokens & glass/metallic utilities (`frontend/index.html`, `frontend/src/index.css`)
+- [x] Redesigned shared UI primitives (`Card`, `Button`, `Badge`, `Alert`, `Spinner` in `frontend/src/components/ui/CommonUI.jsx`)
+- [x] Redesigned navigation & layout (`frontend/src/components/layout/AppLayout.jsx`) with Midnight Navy glass header, platinum pill nav, and mobile bottom dock
+- [x] Redesigned authentication (`frontend/src/pages/LoginPage.jsx`) and session loader (`frontend/src/App.jsx`)
+- [x] Redesigned Member screens (`MemberDashboard.jsx`, `MemberKhataPage.jsx`, `ProfilePage.jsx`)
+- [x] Redesigned Admin screens (`AdminDashboard.jsx`, `AdminFinancePage.jsx`) including member share bars, shopkeeper summary tiles, and payment/sync cards
+- [x] Rebuilt production bundle (`npm run build`) and synced Capacitor Android (`npx cap sync android`)
+- [x] Verified full backend regression suite (`npm test` – 17/17 passed)
+- [ ] Live browser screenshot capture blocked: Chrome remote debugging (`DevToolsActivePort`) not enabled on host
+
+### Verification Results
+- `cd frontend && npm run build`: **Succeeded** (`vite build` produced `dist/` cleanly).
+- `cd frontend && npx cap sync android`: **Succeeded** (Midnight Platinum assets synced to `frontend/android`).
+- `cd backend && npm test`: **17/17 tests passed** (0 failed, 0 skipped).
+
+---
+
+## Section 11: Final Android APK Build & Delivery Status
+
+### Build Attempt & Delivery Status
+- Installed Android SDK Command-Line Tools, `platform-tools`, `platforms;android-37.0`, and `build-tools;36.0.0` locally (`C:\Users\Rushil\AppData\Local\Android\Sdk`).
+- Built production frontend with `VITE_API_BASE_URL=https://chai-khata-api.onrender.com/api` (plus in-app Server Endpoint override on Login screen) and synced to Capacitor Android (`npx cap sync android`).
+- Built signed release APK via `.\gradlew.bat assembleRelease` (`BUILD SUCCESSFUL`).
+- Saved final APK to `output/Chai-Khata-Midnight-Platinum-v1.0.0.apk` (1,214,928 bytes).
+- Verified with `apksigner.bat verify`: APK Signature Scheme v2 verified (`CN=Chai Khata, OU=Mobile, O=ChaiKhata, L=Ahmedabad, ST=GJ, C=IN`, RSA 2048-bit).
+- **Device Testing:** Physical Android device/emulator testing was not performed on this host (no connected device/emulator). Backend API endpoints (17/17 tests) and frontend production bundle were verified.
+
+### Ready Configuration
+- Package ID: `com.chaikhata.app`
+- App Name: `Chai Khata`
+- Version: `1.0.0` (`versionCode 1`)
+- Release Keystore: `frontend/android/app/chai-khata-release.keystore` + `frontend/android/keystore.properties` wired in `frontend/android/app/build.gradle`
+- Midnight Platinum `dist/` assets synced into `frontend/android/app/src/main/assets/public`

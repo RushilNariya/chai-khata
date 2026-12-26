@@ -1,0 +1,332 @@
+const express = require('express');
+const db = require('../db');
+const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { getTodayDate } = require('../utils/orders');
+const { triggerBackgroundSync } = require('../services/googleSheets');
+
+const router = express.Router();
+
+router.use(authenticateJWT);
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH_RE = /^\d{4}-\d{2}$/;
+
+/**
+ * GET /api/khata/my
+ * Member's own Khata dashboard: daily, monthly, all-time totals and date-wise history.
+ */
+router.get('/my', async (req, res, next) => {
+  try {
+    const today = getTodayDate();
+    const month =
+      typeof req.query.month === 'string' && MONTH_RE.test(req.query.month)
+        ? req.query.month
+        : today.slice(0, 7);
+    const startDate =
+      typeof req.query.startDate === 'string' && DATE_RE.test(req.query.startDate)
+        ? req.query.startDate
+        : null;
+    const endDate =
+      typeof req.query.endDate === 'string' && DATE_RE.test(req.query.endDate)
+        ? req.query.endDate
+        : null;
+
+    const todayRow = await db.get(
+      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ? AND expense_date = ?',
+      [req.user.id, today]
+    );
+    const monthRow = await db.get(
+      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ? AND expense_date LIKE ?',
+      [req.user.id, `${month}%`]
+    );
+    const allTimeRow = await db.get(
+      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ?',
+      [req.user.id]
+    );
+
+    const conditions = ['member_id = ?'];
+    const params = [req.user.id];
+
+    if (startDate && endDate) {
+      conditions.push('expense_date >= ? AND expense_date <= ?');
+      params.push(startDate, endDate);
+    } else if (req.query.month && MONTH_RE.test(req.query.month)) {
+      conditions.push('expense_date LIKE ?');
+      params.push(`${month}%`);
+    }
+
+    const history = await db.query(
+      `SELECT id, order_id, expense_date, tea_price, gathiya_qty, wafers_qty, amount, created_at
+       FROM expenses
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY expense_date DESC, id DESC`,
+      params
+    );
+
+    res.json({
+      member: req.user,
+      month,
+      totals: {
+        dailyExpense: Number(todayRow?.total || 0),
+        monthlyExpense: Number(monthRow?.total || 0),
+        allTimeExpense: Number(allTimeRow?.total || 0),
+      },
+      history,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/khata/admin/overview
+ * Admin-only group Khata overview, member-wise breakdown, monthly report, and shopkeeper balance.
+ */
+router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
+  try {
+    const today = getTodayDate();
+    const month =
+      typeof req.query.month === 'string' && MONTH_RE.test(req.query.month)
+        ? req.query.month
+        : today.slice(0, 7);
+    const memberId =
+      req.query.memberId && Number.isInteger(Number(req.query.memberId))
+        ? Number(req.query.memberId)
+        : null;
+    const startDate =
+      typeof req.query.startDate === 'string' && DATE_RE.test(req.query.startDate)
+        ? req.query.startDate
+        : null;
+    const endDate =
+      typeof req.query.endDate === 'string' && DATE_RE.test(req.query.endDate)
+        ? req.query.endDate
+        : null;
+
+    const todayRow = await db.get(
+      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE expense_date = ?',
+      [today]
+    );
+    const monthRow = await db.get(
+      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE expense_date LIKE ?',
+      [`${month}%`]
+    );
+    const allTimeRow = await db.get(
+      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses'
+    );
+    const paidRow = await db.get(
+      'SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments'
+    );
+
+    const totalBill = Number(allTimeRow?.total || 0);
+    const totalPaid = Number(paidRow?.total || 0);
+    const pendingAmount = totalBill - totalPaid;
+
+    // Member-wise summary
+    const members = await db.query(
+      'SELECT id, username, name, role FROM members ORDER BY id ASC'
+    );
+    const allExpenses = await db.query('SELECT * FROM expenses');
+
+    const memberSummaries = members.map((m) => {
+      const mExp = allExpenses.filter((e) => e.member_id === m.id);
+      return {
+        ...m,
+        todayExpense: mExp
+          .filter((e) => e.expense_date === today)
+          .reduce((s, e) => s + Number(e.amount), 0),
+        monthlyExpense: mExp
+          .filter((e) => String(e.expense_date).startsWith(month))
+          .reduce((s, e) => s + Number(e.amount), 0),
+        allTimeExpense: mExp.reduce((s, e) => s + Number(e.amount), 0),
+        orderCount: mExp.length,
+      };
+    });
+
+    // Filtered expense history
+    const conditions = ['1=1'];
+    const params = [];
+    if (memberId) {
+      conditions.push('e.member_id = ?');
+      params.push(memberId);
+    }
+    if (startDate && endDate) {
+      conditions.push('e.expense_date >= ? AND e.expense_date <= ?');
+      params.push(startDate, endDate);
+    } else if (req.query.month && MONTH_RE.test(req.query.month)) {
+      conditions.push('e.expense_date LIKE ?');
+      params.push(`${month}%`);
+    }
+
+    const expenses = await db.query(
+      `SELECT e.*, m.name AS member_name, m.username AS member_username
+       FROM expenses e
+       JOIN members m ON m.id = e.member_id
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY e.expense_date DESC, e.id DESC`,
+      params
+    );
+
+    // Monthly report aggregation
+    const monthlyMap = new Map();
+    for (const e of allExpenses) {
+      const ym = String(e.expense_date).slice(0, 7);
+      if (!monthlyMap.has(ym)) {
+        monthlyMap.set(ym, {
+          month: ym,
+          orderCount: 0,
+          teaTotal: 0,
+          gathiyaPackets: 0,
+          wafersPackets: 0,
+          totalAmount: 0,
+        });
+      }
+      const bucket = monthlyMap.get(ym);
+      bucket.orderCount += 1;
+      bucket.teaTotal += Number(e.tea_price);
+      bucket.gathiyaPackets += Number(e.gathiya_qty);
+      bucket.wafersPackets += Number(e.wafers_qty);
+      bucket.totalAmount += Number(e.amount);
+    }
+    const monthlyReport = Array.from(monthlyMap.values()).sort((a, b) =>
+      b.month.localeCompare(a.month)
+    );
+
+    res.json({
+      month,
+      groupTotals: {
+        todayTotal: Number(todayRow?.total || 0),
+        monthlyTotal: Number(monthRow?.total || 0),
+        allTimeTotal: totalBill,
+      },
+      shopkeeper: {
+        totalBill,
+        totalPaid,
+        pendingAmount,
+      },
+      memberSummaries,
+      expenses,
+      monthlyReport,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/khata/admin/payments
+ * List shopkeeper payments and current balance.
+ */
+router.get('/admin/payments', requireRole('admin'), async (_req, res, next) => {
+  try {
+    const billRow = await db.get(
+      'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses'
+    );
+    const paidRow = await db.get(
+      'SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments'
+    );
+    const payments = await db.query(
+      `SELECT p.*, m.name AS recorded_by_name
+       FROM shopkeeper_payments p
+       JOIN members m ON m.id = p.recorded_by
+       ORDER BY p.payment_date DESC, p.id DESC`
+    );
+
+    const totalBill = Number(billRow?.total || 0);
+    const totalPaid = Number(paidRow?.total || 0);
+
+    res.json({
+      shopkeeper: {
+        totalBill,
+        totalPaid,
+        pendingAmount: totalBill - totalPaid,
+      },
+      payments,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/khata/admin/payments
+ * Record a payment to the shopkeeper inside a transaction with balance validation.
+ */
+router.post('/admin/payments', requireRole('admin'), async (req, res, next) => {
+  try {
+    const amount = Number(req.body?.amount);
+    const paymentDate =
+      typeof req.body?.payment_date === 'string' && DATE_RE.test(req.body.payment_date)
+        ? req.body.payment_date
+        : getTodayDate();
+    const paymentMode =
+      typeof req.body?.payment_mode === 'string' && req.body.payment_mode.trim()
+        ? req.body.payment_mode.trim().toLowerCase()
+        : 'cash';
+    const note =
+      typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 250) : '';
+
+    if (!Number.isInteger(amount) || amount <= 0) {
+      return res.status(400).json({ error: 'Payment amount must be a positive whole rupee amount' });
+    }
+    if (!['cash', 'upi', 'bank', 'other'].includes(paymentMode)) {
+      return res.status(400).json({ error: 'Payment mode must be cash, upi, bank, or other' });
+    }
+
+    const result = await db.transaction(async (tx) => {
+      const billRow = await tx.get(
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses'
+      );
+      const paidRow = await tx.get(
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments'
+      );
+      const totalBill = Number(billRow?.total || 0);
+      const totalPaid = Number(paidRow?.total || 0);
+      const pendingAmount = totalBill - totalPaid;
+
+      if (pendingAmount <= 0) {
+        return { status: 400, error: 'No pending shopkeeper balance to pay' };
+      }
+      if (amount > pendingAmount) {
+        return {
+          status: 400,
+          error: `Payment amount (₹${amount}) exceeds remaining pending balance (₹${pendingAmount})`,
+        };
+      }
+
+      const info = await tx.run(
+        `INSERT INTO shopkeeper_payments (payment_date, amount, payment_mode, note, recorded_by)
+         VALUES (?, ?, ?, ?, ?)`,
+        [paymentDate, amount, paymentMode, note || null, req.user.id]
+      );
+
+      const created = await tx.get(
+        'SELECT * FROM shopkeeper_payments WHERE id = ?',
+        [info.lastInsertRowid]
+      );
+
+      return {
+        status: 201,
+        payment: created,
+        shopkeeper: {
+          totalBill,
+          totalPaid: totalPaid + amount,
+          pendingAmount: pendingAmount - amount,
+        },
+      };
+    });
+
+    if (result.error) {
+      return res.status(result.status).json({ error: result.error });
+    }
+    triggerBackgroundSync();
+    return res.status(201).json({
+      message: `Recorded payment of ₹${amount}`,
+      payment: result.payment,
+      shopkeeper: result.shopkeeper,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+module.exports = router;

@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Environment & secrets
+.env
+.env.production
+frontend/android/keystore.properties
+frontend/android/local.properties
+*.keystore
+
+# Local SQLite databases
+backend/data/*.db
+backend/data/*.db-wal
+backend/data/*.db-shm
+
+# Build outputs
+frontend/dist/
+frontend/android/.gradle/
+frontend/android/build/
+frontend/android/app/build/
+output/*.apk
