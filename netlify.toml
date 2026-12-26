@@ -1,14 +1,14 @@
 [build]
-  command = "npm --prefix backend install && npm --prefix frontend install && npm --prefix frontend run build"
+  command = "npm --prefix backend install --no-audit --no-fund && npm --prefix frontend install --no-package-lock --no-audit --no-fund && npm --prefix frontend run build"
   publish = "frontend/dist"
   functions = "netlify/functions"
 
 [build.environment]
-  NODE_VERSION = "24"
+  NODE_VERSION = "22"
 
 [functions]
   node_bundler = "esbuild"
-  external_node_modules = ["bcryptjs", "pg", "exceljs", "multer", "google-auth-library", "node:sqlite"]
+  external_node_modules = ["bcryptjs", "pg", "exceljs", "multer", "google-auth-library"]
 
 [[redirects]]
   from = "/api/*"
