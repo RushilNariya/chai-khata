@@ -34,8 +34,19 @@ export function AdminFinancePage() {
 
   useEffect(() => {
     loadFinance(false);
-    const interval = setInterval(() => loadFinance(true), 12000);
-    return () => clearInterval(interval);
+    const onVisible = () => {
+      if (!document.hidden) loadFinance(true);
+    };
+    const interval = setInterval(() => {
+      if (!document.hidden) loadFinance(true);
+    }, 5000);
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [loadFinance]);
 
   const shopkeeper = paymentsData?.shopkeeper || overview?.shopkeeper || {

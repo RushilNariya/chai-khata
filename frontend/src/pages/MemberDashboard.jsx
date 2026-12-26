@@ -46,8 +46,19 @@ export function MemberDashboard() {
 
   useEffect(() => {
     loadDashboard(false);
-    const interval = setInterval(() => loadDashboard(true), 12000);
-    return () => clearInterval(interval);
+    const onVisible = () => {
+      if (!document.hidden) loadDashboard(true);
+    };
+    const interval = setInterval(() => {
+      if (!document.hidden) loadDashboard(true);
+    }, 5000);
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [loadDashboard]);
 
   const calculatedTotal = teaPrice + gathiyaQty * 5 + wafersQty * 5;

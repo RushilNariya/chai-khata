@@ -56,8 +56,19 @@ export function AdminDashboard() {
 
   useEffect(() => {
     loadAll(false);
-    const interval = setInterval(() => loadAll(true), 10000);
-    return () => clearInterval(interval);
+    const onVisible = () => {
+      if (!document.hidden) loadAll(true);
+    };
+    const interval = setInterval(() => {
+      if (!document.hidden) loadAll(true);
+    }, 5000);
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [loadAll]);
 
   const handleOrderAction = async (orderId, action) => {
