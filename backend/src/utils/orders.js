@@ -3,7 +3,9 @@ const SNACK_UNIT_PRICE = 5;
 const MAX_SNACK_QTY = 3;
 
 function getTodayDate() {
-  return new Date().toLocaleDateString('en-CA');
+  return new Date().toLocaleDateString('en-CA', {
+    timeZone: process.env.APP_TIMEZONE || 'Asia/Kolkata',
+  });
 }
 
 function calculateOrderTotal(teaPrice, gathiyaQty, wafersQty) {
