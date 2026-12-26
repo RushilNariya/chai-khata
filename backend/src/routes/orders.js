@@ -129,6 +129,16 @@ router.put('/:id', async (req, res, next) => {
       });
     }
 
+    const dayRow = await db.get(
+      'SELECT status FROM daily_accounts WHERE account_date = ?',
+      [existing.order_date]
+    );
+    if (dayRow?.status === 'closed') {
+      return res.status(409).json({
+        error: `Account for ${existing.order_date} is closed. Pending orders cannot be edited.`,
+      });
+    }
+
     const validated = validateOrderInput(req.body);
     if (validated.error) {
       return res.status(400).json({ error: validated.error });
@@ -190,6 +200,16 @@ router.delete('/:id', async (req, res, next) => {
     if (existing.status !== 'pending') {
       return res.status(409).json({
         error: `Order is ${existing.status} and locked. Only pending orders can be cancelled.`,
+      });
+    }
+
+    const dayRow = await db.get(
+      'SELECT status FROM daily_accounts WHERE account_date = ?',
+      [existing.order_date]
+    );
+    if (dayRow?.status === 'closed') {
+      return res.status(409).json({
+        error: `Account for ${existing.order_date} is closed. Pending orders cannot be cancelled.`,
       });
     }
 

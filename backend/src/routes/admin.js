@@ -330,6 +330,16 @@ router.post('/orders/:id/reject', async (req, res, next) => {
       });
     }
 
+    const dayRow = await db.get(
+      'SELECT status FROM daily_accounts WHERE account_date = ?',
+      [existing.order_date]
+    );
+    if (dayRow?.status === 'closed') {
+      return res.status(409).json({
+        error: `Account for ${existing.order_date} is closed. Reopen it before rejecting orders.`,
+      });
+    }
+
     const nowExpr = db.type === 'postgres' ? 'NOW()' : "datetime('now')";
     const updateInfo = await db.run(
       `UPDATE daily_orders

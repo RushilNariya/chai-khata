@@ -39,12 +39,15 @@ class DatabaseAdapter {
       if (!env.databaseUrl) {
         throw new Error('DATABASE_URL is required when DB_TYPE=postgres');
       }
+      const useSsl =
+        env.nodeEnv === 'production' ||
+        /sslmode=require|neon\.tech|supabase\.co|render\.com/i.test(env.databaseUrl);
       this.pgPool = new Pool({
         connectionString: env.databaseUrl,
-        ssl:
-          env.nodeEnv === 'production'
-            ? { rejectUnauthorized: false }
-            : false,
+        max: 3,
+        idleTimeoutMillis: 10000,
+        connectionTimeoutMillis: 8000,
+        ssl: useSsl ? { rejectUnauthorized: false } : false,
       });
       await this.pgPool.query('SELECT 1');
     } else {
