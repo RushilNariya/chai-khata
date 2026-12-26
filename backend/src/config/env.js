@@ -4,10 +4,14 @@ const dotenv = require('dotenv');
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 const databaseUrl =
-  process.env.DATABASE_URL || process.env.NETLIFY_DATABASE_URL || '';
+  process.env.DATABASE_URL ||
+  process.env.NETLIFY_DB_URL ||
+  process.env.NETLIFY_DATABASE_URL ||
+  '';
 const dbType =
-  process.env.DB_TYPE ||
-  (databaseUrl.startsWith('postgres') ? 'postgres' : 'sqlite');
+  databaseUrl
+    ? (process.env.DB_TYPE || (databaseUrl.startsWith('postgres') ? 'postgres' : 'sqlite'))
+    : 'sqlite';
 
 const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const defaultSqlitePath = isServerless
