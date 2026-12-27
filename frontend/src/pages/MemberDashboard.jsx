@@ -400,55 +400,95 @@ export function MemberDashboard() {
       )}
 
       {/* 4. My Accepted / Rejected Order History */}
-      <Card title="My Order History" subtitle="All your submitted orders">
+      <Card elevated title="My Order History" subtitle="All your submitted orders">
         {orderHistory.length === 0 ? (
           <p className="text-sm text-[#748197] py-4">No orders submitted yet.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-[#E4EAF2] text-[11px] font-semibold text-[#385B83] uppercase tracking-wider">
-                  <th className="py-2.5 pr-3">Order</th>
-                  <th className="py-2.5 pr-3">Date</th>
-                  <th className="py-2.5 pr-3">Tea</th>
-                  <th className="py-2.5 pr-3">Gathiya</th>
-                  <th className="py-2.5 pr-3">Wafers</th>
-                  <th className="py-2.5 pr-3">Status</th>
-                  <th className="py-2.5 text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E4EAF2]">
-                {visibleHistory.map((ord) => {
-                  const tone =
-                    ord.status === 'accepted'
-                      ? 'success'
-                      : ord.status === 'rejected'
-                        ? 'danger'
-                        : 'warning';
-                  return (
-                    <tr key={ord.id} className="hover:bg-[#F5F8FC]">
-                      <td className="py-2.5 pr-3 font-mono text-xs text-[#385B83]">
-                        #{String(ord.id).padStart(3, '0')}
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono text-xs text-[#17263B]">
-                        {ord.order_date}
-                      </td>
-                      <td className="py-2.5 pr-3 text-[#17263B]">
-                        {ord.tea_price > 0 ? `₹${ord.tea_price}` : 'None'}
-                      </td>
-                      <td className="py-2.5 pr-3 text-[#748197]">{ord.gathiya_qty}</td>
-                      <td className="py-2.5 pr-3 text-[#748197]">{ord.wafers_qty}</td>
-                      <td className="py-2.5 pr-3">
+          <>
+            <div className="space-y-2.5 md:hidden">
+              {visibleHistory.map((ord) => {
+                const tone =
+                  ord.status === 'accepted'
+                    ? 'success'
+                    : ord.status === 'rejected'
+                      ? 'danger'
+                      : 'warning';
+                return (
+                  <div
+                    key={ord.id}
+                    className="p-3 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-semibold text-[#385B83]">
+                          #{String(ord.id).padStart(3, '0')}
+                        </span>
+                        <span className="font-mono text-xs text-[#748197]">
+                          {ord.order_date}
+                        </span>
                         <Badge tone={tone}>{ord.status}</Badge>
-                      </td>
-                      <td className="py-2.5 text-right font-bold text-[#142B4A] tabular-nums">
-                        ₹{ord.total_amount}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </div>
+                      <p className="text-xs text-[#17263B] mt-1">
+                        {ord.tea_price > 0 ? `₹${ord.tea_price} Tea` : 'No Tea'}
+                        {ord.gathiya_qty > 0 ? ` · ${ord.gathiya_qty} Gathiya` : ''}
+                        {ord.wafers_qty > 0 ? ` · ${ord.wafers_qty} Wafers` : ''}
+                      </p>
+                    </div>
+                    <span className="font-bold text-sm text-[#142B4A] tabular-nums shrink-0">
+                      ₹{ord.total_amount}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-[#E4EAF2] text-[11px] font-semibold text-[#385B83] uppercase tracking-wider">
+                    <th className="py-2.5 pr-3">Order</th>
+                    <th className="py-2.5 pr-3">Date</th>
+                    <th className="py-2.5 pr-3">Tea</th>
+                    <th className="py-2.5 pr-3">Gathiya</th>
+                    <th className="py-2.5 pr-3">Wafers</th>
+                    <th className="py-2.5 pr-3">Status</th>
+                    <th className="py-2.5 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E4EAF2]">
+                  {visibleHistory.map((ord) => {
+                    const tone =
+                      ord.status === 'accepted'
+                        ? 'success'
+                        : ord.status === 'rejected'
+                          ? 'danger'
+                          : 'warning';
+                    return (
+                      <tr key={ord.id} className="hover:bg-[#F5F8FC]">
+                        <td className="py-2.5 pr-3 font-mono text-xs text-[#385B83]">
+                          #{String(ord.id).padStart(3, '0')}
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono text-xs text-[#17263B]">
+                          {ord.order_date}
+                        </td>
+                        <td className="py-2.5 pr-3 text-[#17263B]">
+                          {ord.tea_price > 0 ? `₹${ord.tea_price}` : 'None'}
+                        </td>
+                        <td className="py-2.5 pr-3 text-[#748197]">{ord.gathiya_qty}</td>
+                        <td className="py-2.5 pr-3 text-[#748197]">{ord.wafers_qty}</td>
+                        <td className="py-2.5 pr-3">
+                          <Badge tone={tone}>{ord.status}</Badge>
+                        </td>
+                        <td className="py-2.5 text-right font-bold text-[#142B4A] tabular-nums">
+                          ₹{ord.total_amount}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
             {orderHistory.length > historyLimit && (
               <div className="pt-3 text-center">
                 <Button
@@ -460,7 +500,7 @@ export function MemberDashboard() {
                 </Button>
               </div>
             )}
-          </div>
+          </>
         )}
       </Card>
     </div>

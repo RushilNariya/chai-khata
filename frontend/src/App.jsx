@@ -15,6 +15,9 @@ const AdminFinancePage = lazy(() =>
 const ProfilePage = lazy(() =>
   import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage }))
 );
+const AnalyticsPage = lazy(() =>
+  import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage }))
+);
 
 function AppContent() {
   const { user, loading, isAdmin } = useAuth();
@@ -95,6 +98,7 @@ function AppContent() {
         {effectiveTab === 'admin' && isAdmin && <AdminDashboard />}
         {effectiveTab === 'finance' && isAdmin && <AdminFinancePage />}
         {effectiveTab === 'member' && <MemberDashboard />}
+        {effectiveTab === 'analytics' && <AnalyticsPage />}
         {effectiveTab === 'profile' && <ProfilePage />}
       </Suspense>
     </AppLayout>

@@ -321,7 +321,68 @@ export function AdminFinancePage() {
           </Button>
         </form>
 
-        <div className="overflow-x-auto">
+        <div className="space-y-2.5 md:hidden">
+          {(overview?.memberSummaries || []).map((m) => {
+            const outstanding = m.currentOutstanding ?? m.allTimeExpense;
+            const hasActivity =
+              outstanding > 0 || m.orderCount > 0 || (m.openingBalance ?? 0) > 0;
+            const isConfirming = confirmSettleId === m.id;
+            const isSettling = settlingId === m.id;
+            return (
+              <div
+                key={m.id}
+                className="p-3.5 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-sm text-[#17263B]">{m.name}</p>
+                    <p className="text-[11px] text-[#748197] tabular-nums">
+                      Prev: ₹{m.openingBalance ?? 0} · Orders ({m.orderCount}): ₹{m.newAcceptedExpenses ?? 0}
+                    </p>
+                  </div>
+                  <span className="font-bold text-base text-[#142B4A] tabular-nums">
+                    ₹{outstanding}
+                  </span>
+                </div>
+                <div className="flex justify-end">
+                  {!hasActivity ? (
+                    <Badge tone="success">Settled</Badge>
+                  ) : isConfirming ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        loading={isSettling}
+                        onClick={() => handleConfirmPaid(m)}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        Paid
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={isSettling}
+                        onClick={() => setConfirmSettleId(null)}
+                        title="Cancel"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setConfirmSettleId(m.id)}
+                    >
+                      Settle
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="border-b border-[#E4EAF2] text-[11px] font-semibold text-[#385B83] uppercase tracking-wider">

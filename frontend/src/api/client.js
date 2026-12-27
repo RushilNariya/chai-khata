@@ -115,6 +115,23 @@ export async function apiDownload(path, filename) {
   }
 
   const blob = await response.blob();
+
+  // On Android WebView / mobile browsers, Web Share with File gives reliable native save/share
+  const isCapacitorNative =
+    typeof window !== 'undefined' &&
+    Boolean(window.Capacitor?.isNativePlatform?.());
+  if (isCapacitorNative && typeof navigator !== 'undefined' && navigator.canShare) {
+    try {
+      const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+        return;
+      }
+    } catch {
+      // Fallback to standard blob anchor download
+    }
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -122,7 +139,7 @@ export async function apiDownload(path, filename) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 export async function apiUpload(path, formData) {

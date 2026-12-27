@@ -1,5 +1,5 @@
 import {
-  Coffee,
+  BarChart3,
   IndianRupee,
   LayoutDashboard,
   LogOut,
@@ -36,6 +36,12 @@ export function AppLayout({ activeTab, onTabChange, children }) {
       icon: LayoutDashboard,
     },
     {
+      id: 'analytics',
+      label: 'Data Analytics',
+      shortLabel: 'Analytics',
+      icon: BarChart3,
+    },
+    {
       id: 'profile',
       label: 'Profile & PIN',
       shortLabel: 'Profile',
@@ -44,18 +50,20 @@ export function AppLayout({ activeTab, onTabChange, children }) {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-transparent text-[#17263B]">
-      <header className="sticky top-0 z-30 lg-glass border-b border-[#E4EAF2]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#142B4A] flex items-center justify-center shadow-[0_4px_12px_rgba(20,43,74,0.18)]">
-              <Coffee className="w-4.5 h-4.5 text-white" strokeWidth={2.1} />
-            </div>
-            <div>
-              <h1 className="text-base font-bold tracking-tight text-[#142B4A] leading-none">
+    <div className="min-h-screen flex flex-col bg-transparent text-[#17263B] overflow-x-hidden">
+      <header className="sticky top-0 z-30 lg-glass border-b border-[#E4EAF2] pt-[env(safe-area-inset-top)]">
+        <div className="max-w-6xl mx-auto px-3.5 sm:px-6 h-15 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <img
+              src="/chai-icon.png"
+              alt="Chai Khata"
+              className="w-9 h-9 rounded-full object-cover border border-[#E4EAF2] shadow-xs shrink-0"
+            />
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-bold tracking-tight text-[#142B4A] leading-none truncate">
                 Chai Khata
               </h1>
-              <p className="text-[11px] text-[#748197] mt-0.5">
+              <p className="text-[11px] text-[#748197] mt-0.5 truncate">
                 PG Tea &amp; Snacks Khata
               </p>
             </div>
@@ -105,9 +113,9 @@ export function AppLayout({ activeTab, onTabChange, children }) {
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-10">
-        <div className="mb-4 flex items-center justify-between gap-2 sm:hidden px-1">
-          <span className="text-sm font-semibold text-[#142B4A]">{user?.name}</span>
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3.5 sm:px-6 pt-4 sm:pt-6 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-10">
+        <div className="mb-3.5 flex items-center justify-between gap-2 sm:hidden px-0.5">
+          <span className="text-sm font-semibold text-[#142B4A] truncate">{user?.name}</span>
           <Badge tone={isAdmin ? 'navy' : 'success'}>
             {isAdmin ? 'Admin' : 'Member'}
           </Badge>
@@ -116,7 +124,7 @@ export function AppLayout({ activeTab, onTabChange, children }) {
       </main>
 
       <nav className="md:hidden fixed bottom-0 inset-x-0 lg-glass border-t border-[#E4EAF2] z-30 pb-[env(safe-area-inset-bottom)]">
-        <div className="flex items-center justify-around h-16 px-1">
+        <div className="flex items-center justify-around min-h-16 px-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -125,7 +133,7 @@ export function AppLayout({ activeTab, onTabChange, children }) {
                 key={item.id}
                 type="button"
                 onClick={() => onTabChange(item.id)}
-                className={`flex flex-col items-center justify-center gap-1 flex-1 py-1.5 rounded-xl text-[11px] transition-colors cursor-pointer ${
+                className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-h-[48px] py-1.5 px-1 rounded-xl text-[10px] leading-tight transition-colors cursor-pointer ${
                   active
                     ? 'text-[#142B4A] font-semibold'
                     : 'text-[#748197] hover:text-[#142B4A]'
@@ -139,7 +147,7 @@ export function AppLayout({ activeTab, onTabChange, children }) {
                     strokeWidth={active ? 2.1 : 1.7}
                   />
                 </div>
-                <span>{item.shortLabel}</span>
+                <span className="truncate max-w-full">{item.shortLabel}</span>
               </button>
             );
           })}

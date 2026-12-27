@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Coffee, KeyRound, Lock, Server, Shield, User } from 'lucide-react';
+import { KeyRound, Lock, Server, Shield, User } from 'lucide-react';
 import { apiRequest, getApiBaseUrl, setCustomApiBaseUrl } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Alert, Button, Card } from '../components/ui/CommonUI';
@@ -58,12 +58,14 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-4">
+    <div className="min-h-screen flex flex-col items-center justify-center px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
       <div className="w-full max-w-md">
-        <div className="text-center mb-7">
-          <div className="w-14 h-14 rounded-2xl bg-[#142B4A] text-white flex items-center justify-center mx-auto shadow-[0_10px_24px_rgba(20,43,74,0.18)] mb-4">
-            <Coffee className="w-7 h-7" strokeWidth={2.1} />
-          </div>
+        <div className="text-center mb-6">
+          <img
+            src="/chai-icon.png"
+            alt="Chai Khata"
+            className="w-16 h-16 rounded-full object-cover mx-auto shadow-[0_10px_24px_rgba(20,43,74,0.16)] border border-[#E4EAF2] mb-3.5"
+          />
           <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#385B83] mb-1">
             PG Tea &amp; Snacks Khata
           </p>

@@ -248,3 +248,18 @@
 
 ### Verification Results
 - `cd backend && npm test`: **33/33 test suites passed** (0 failed, 0 skipped).
+
+---
+
+## Epic 7 — Data Analytics, PDF/Excel Export, Custom Icon & Mobile Responsive Optimization
+- **Custom Chai Glass App Icon:** Applied across Android launcher mipmaps (`mdpi`–`xxxhdpi`), web favicon (`frontend/public/chai-icon.png`), header, and login screen.
+- **Data Analytics System (`/api/analytics/dashboard` + `AnalyticsPage.jsx`):**
+  - Date filters in `Asia/Kolkata`: Today, Yesterday, Last 7 Days, Last 30 Days, This Month, Previous Month, and Custom Date Range.
+  - Individual Member Analytics (accepted orders only, item-wise breakdown, daily spending trend chart, order history, average/day, current outstanding).
+  - Combined Group Analytics across all 6 members (tea-wise cups, gathiya/wafers packets, grand total, member-wise contribution chart).
+- **PDF & Excel Reports (`/api/analytics/export/my.{pdf,xlsx}`, `/api/analytics/export/group.{pdf,xlsx}`):**
+  - Individual Member PDF (`pdfkit`) & Excel (`exceljs`), plus Combined Group PDF & 5-sheet Excel workbook (`Overall Summary`, `Item-wise Analysis`, `Member-wise Summary`, `Daily Summary`, `Complete Order History`).
+- **Mobile Responsive & Safe-Area Optimization:**
+  - `viewport-fit=cover`, `env(safe-area-inset-top)` / `env(safe-area-inset-bottom)` padding on header, main scroll container, and bottom navigation dock.
+  - Mobile-first stacked card layouts (`md:hidden`) alongside desktop tables (`hidden md:block`) across `MemberDashboard`, `AdminDashboard`, `AdminFinancePage`, and `AnalyticsPage`.
+- **Verification:** 36/36 backend tests passing (`epic7_analytics.test.js` added), frontend production build passing, signed Android release APK rebuilt.
