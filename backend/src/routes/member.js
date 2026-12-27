@@ -8,6 +8,11 @@ const router = express.Router();
 
 router.use(authenticateJWT);
 
+function shiftDate(isoDate, deltaDays) {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
+}
+
 /**
  * GET /api/member/dashboard
  * Consolidated Member dashboard endpoint scoped by verified familyId.
@@ -15,6 +20,7 @@ router.use(authenticateJWT);
 router.get('/dashboard', async (req, res, next) => {
   try {
     const todayDate = getTodayDate();
+    const cutoffDate30 = shiftDate(todayDate, -29);
     const monthPrefix = todayDate.slice(0, 7);
     const familyId = req.user.familyId;
 
@@ -49,10 +55,9 @@ router.get('/dashboard', async (req, res, next) => {
       db.query(
         `SELECT id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status, reviewed_at, created_at, updated_at
            FROM daily_orders
-           WHERE family_id = ? AND member_id = ?
-           ORDER BY order_date DESC, id DESC
-           LIMIT 30`,
-        [familyId, req.user.id]
+           WHERE family_id = ? AND member_id = ? AND order_date >= ?
+           ORDER BY order_date DESC, id DESC`,
+        [familyId, req.user.id, cutoffDate30]
       ),
       db.get(
         'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ?',

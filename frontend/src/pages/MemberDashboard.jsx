@@ -491,7 +491,7 @@ export function MemberDashboard() {
       )}
 
       {/* 4. My Accepted / Rejected Order History */}
-      <Card elevated title="My Order History" subtitle="All your submitted orders">
+      <Card elevated title="My Order History" subtitle="Last 30 days of your submitted orders">
         {orderHistory.length === 0 ? (
           <p className="text-sm text-[#748197] py-4">No orders submitted yet.</p>
         ) : (
