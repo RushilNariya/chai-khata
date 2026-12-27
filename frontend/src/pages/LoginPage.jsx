@@ -169,7 +169,7 @@ export function LoginPage() {
           </p>
         </div>
 
-        <Card className="lg-3d-card !border-[#DCE8F5]">
+        <Card className="lg-3d-card !border-[#DCE8F5] !overflow-visible relative z-20">
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && <Alert type="error">{error}</Alert>}
             {forgotMsg && <Alert type="success">{forgotMsg}</Alert>}
