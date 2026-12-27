@@ -9,7 +9,7 @@ async function initSchema() {
   // Fast path on warm/existing production DBs: if latest migration is already applied, skip full DDL
   try {
     const latest = await db.get(
-      "SELECT id FROM schema_migrations WHERE id = '002_family_scoping_and_sync_indexes'"
+      "SELECT id FROM schema_migrations WHERE id = '003_member_settle_and_upi_id'"
     );
     if (latest) return;
   } catch {

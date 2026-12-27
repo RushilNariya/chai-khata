@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { IndianRupee, RefreshCw, Users, Wallet } from 'lucide-react';
+import { Check, IndianRupee, RefreshCw, Smartphone, Users, Wallet, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { getCurrentMonthIST, getTodayIST } from '../utils/date';
 import { Alert, Badge, Button, Card, Spinner } from '../components/ui/CommonUI';
@@ -13,6 +13,11 @@ export function AdminFinancePage() {
 
   const [payAmount, setPayAmount] = useState('');
   const [paying, setPaying] = useState(false);
+  const [upiId, setUpiId] = useState('');
+  const [upiInitialized, setUpiInitialized] = useState(false);
+  const [savingUpi, setSavingUpi] = useState(false);
+  const [confirmSettleId, setConfirmSettleId] = useState(null);
+  const [settlingId, setSettlingId] = useState(null);
   const syncVersionRef = useRef(null);
 
   const loadFinance = useCallback(async (silent = false) => {
@@ -30,6 +35,10 @@ export function AdminFinancePage() {
       });
       if (ov.syncVersion !== undefined) {
         syncVersionRef.current = ov.syncVersion;
+      }
+      if (!upiInitialized && ov.adminUpiId !== undefined) {
+        setUpiId(ov.adminUpiId || '');
+        setUpiInitialized(true);
       }
     } catch (err) {
       if (!silent) setError(err.message || 'Failed to load balances');
@@ -116,6 +125,49 @@ export function AdminFinancePage() {
       setError(err.message || 'Failed to record payment');
     } finally {
       setPaying(false);
+    }
+  };
+
+  const handleSaveUpi = async (e) => {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    setSavingUpi(true);
+    try {
+      const res = await apiRequest('/khata/admin/upi', {
+        method: 'PUT',
+        body: JSON.stringify({ upi_id: upiId.trim() }),
+      });
+      setUpiId(res.adminUpiId || '');
+      setFeedback(res.message);
+      await loadFinance(true);
+    } catch (err) {
+      setError(err.message || 'Failed to save UPI ID');
+    } finally {
+      setSavingUpi(false);
+    }
+  };
+
+  const handleConfirmPaid = async (member) => {
+    setError('');
+    setFeedback('');
+    setSettlingId(member.id);
+    try {
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random()}`;
+      const res = await apiRequest(`/khata/admin/members/${member.id}/settle`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+      setConfirmSettleId(null);
+      setFeedback(res.message);
+      await loadFinance(true);
+    } catch (err) {
+      setError(err.message || `Failed to settle ${member.name}'s account`);
+    } finally {
+      setSettlingId(null);
     }
   };
 
@@ -246,9 +298,29 @@ export function AdminFinancePage() {
       <Card
         elevated
         title="Individual Member Balances"
-        subtitle="Previous opening balance + newly accepted orders = current outstanding"
+        subtitle="Settle clears a member's order history & resets their balance to ₹0"
         action={<Users className="w-4 h-4 text-[#385B83]" />}
       >
+        <form
+          onSubmit={handleSaveUpi}
+          className="mb-4 p-3 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] flex flex-col sm:flex-row sm:items-center gap-2.5"
+        >
+          <div className="flex items-center gap-2 text-xs font-medium text-[#142B4A] shrink-0">
+            <Smartphone className="w-4 h-4 text-[#385B83]" />
+            <span>Your Google Pay / UPI ID:</span>
+          </div>
+          <input
+            type="text"
+            value={upiId}
+            onChange={(e) => setUpiId(e.target.value)}
+            placeholder="e.g. prince@okicici"
+            className="lg-input flex-1 px-3 py-1.5 rounded-lg text-xs"
+          />
+          <Button type="submit" size="sm" variant="secondary" loading={savingUpi}>
+            Save UPI ID
+          </Button>
+        </form>
+
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
@@ -257,23 +329,68 @@ export function AdminFinancePage() {
                 <th className="py-3 pr-4">Previous Balance</th>
                 <th className="py-3 pr-4">New Accepted Orders</th>
                 <th className="py-3 pr-4">Orders</th>
-                <th className="py-3 text-right">Current Outstanding</th>
+                <th className="py-3 pr-4 text-right">Current Outstanding</th>
+                <th className="py-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E4EAF2]">
-              {(overview?.memberSummaries || []).map((m) => (
-                <tr key={m.id} className="hover:bg-[#F5F8FC]">
-                  <td className="py-3 pr-4 font-semibold text-[#17263B]">{m.name}</td>
-                  <td className="py-3 pr-4 text-[#748197] tabular-nums">₹{m.openingBalance ?? 0}</td>
-                  <td className="py-3 pr-4 text-[#385B83] tabular-nums">₹{m.newAcceptedExpenses ?? 0}</td>
-                  <td className="py-3 pr-4 font-mono text-xs text-[#748197]">
-                    {m.orderCount}
-                  </td>
-                  <td className="py-3 text-right font-bold text-[#142B4A] tabular-nums">
-                    ₹{m.currentOutstanding ?? m.allTimeExpense}
-                  </td>
-                </tr>
-              ))}
+              {(overview?.memberSummaries || []).map((m) => {
+                const outstanding = m.currentOutstanding ?? m.allTimeExpense;
+                const hasActivity =
+                  outstanding > 0 || m.orderCount > 0 || (m.openingBalance ?? 0) > 0;
+                const isConfirming = confirmSettleId === m.id;
+                const isSettling = settlingId === m.id;
+                return (
+                  <tr key={m.id} className="hover:bg-[#F5F8FC]">
+                    <td className="py-3 pr-4 font-semibold text-[#17263B]">{m.name}</td>
+                    <td className="py-3 pr-4 text-[#748197] tabular-nums">
+                      ₹{m.openingBalance ?? 0}
+                    </td>
+                    <td className="py-3 pr-4 text-[#385B83] tabular-nums">
+                      ₹{m.newAcceptedExpenses ?? 0}
+                    </td>
+                    <td className="py-3 pr-4 font-mono text-xs text-[#748197]">
+                      {m.orderCount}
+                    </td>
+                    <td className="py-3 pr-4 text-right font-bold text-[#142B4A] tabular-nums">
+                      ₹{outstanding}
+                    </td>
+                    <td className="py-3 text-right">
+                      {!hasActivity ? (
+                        <Badge tone="success">Settled</Badge>
+                      ) : isConfirming ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            loading={isSettling}
+                            onClick={() => handleConfirmPaid(m)}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            Paid
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={isSettling}
+                            onClick={() => setConfirmSettleId(null)}
+                            title="Cancel"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setConfirmSettleId(m.id)}
+                        >
+                          Settle
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

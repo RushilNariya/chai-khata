@@ -214,3 +214,44 @@ test('Excel export and backup restoration preserve all financial records', async
   assert.equal(adminKhata.data.shopkeeper.totalPaid, 30);
   assert.equal(adminKhata.data.shopkeeper.pendingAmount, 15);
 });
+
+test('Admin UPI ID and member Settle -> Paid reset member history while preserving shopkeeper totals', async () => {
+  const upiRes = await request(
+    'PUT',
+    '/api/khata/admin/upi',
+    { upi_id: 'prince@okicici' },
+    tokens.prince
+  );
+  assert.equal(upiRes.status, 200);
+  assert.equal(upiRes.data.adminUpiId, 'prince@okicici');
+
+  const dashBefore = await request('GET', '/api/member/dashboard', null, tokens.aryan);
+  assert.equal(dashBefore.status, 200);
+  assert.equal(dashBefore.data.adminUpiId, 'prince@okicici');
+  assert.equal(dashBefore.data.summary.currentOutstanding, 25);
+  assert.equal(dashBefore.data.orderHistory.length, 1);
+
+  const overviewBefore = await request('GET', '/api/khata/admin/overview', null, tokens.prince);
+  const aryan = overviewBefore.data.memberSummaries.find((m) => m.username === 'aryan');
+  assert.ok(aryan);
+
+  const settleRes = await request(
+    'POST',
+    `/api/khata/admin/members/${aryan.id}/settle`,
+    {},
+    tokens.prince
+  );
+  assert.equal(settleRes.status, 200);
+  assert.equal(settleRes.data.settledAmount, 25);
+
+  const dashAfter = await request('GET', '/api/member/dashboard', null, tokens.aryan);
+  assert.equal(dashAfter.status, 200);
+  assert.equal(dashAfter.data.summary.currentOutstanding, 0);
+  assert.equal(dashAfter.data.orderHistory.length, 0);
+
+  // Shopkeeper bill & pending must remain unchanged (45 total, 30 paid, 15 pending)
+  const overviewAfter = await request('GET', '/api/khata/admin/overview', null, tokens.prince);
+  assert.equal(overviewAfter.data.shopkeeper.totalBill, 45);
+  assert.equal(overviewAfter.data.shopkeeper.totalPaid, 30);
+  assert.equal(overviewAfter.data.shopkeeper.pendingAmount, 15);
+});

@@ -137,7 +137,7 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
         db.get('SELECT opening_balance FROM shopkeeper_settings WHERE family_id = ? LIMIT 1', [
           familyId,
         ]),
-        db.get('SELECT sync_version FROM families WHERE id = ?', [familyId]),
+        db.get('SELECT sync_version, admin_upi_id FROM families WHERE id = ?', [familyId]),
         db.query(
           `SELECT m.id, m.username, m.name, m.role, m.opening_balance
            FROM members m
@@ -252,6 +252,7 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
     res.json({
       month,
       syncVersion: Number(familyRow?.sync_version || 1),
+      adminUpiId: familyRow?.admin_upi_id || '',
       groupTotals: {
         todayTotal: Number(expTotalsRow?.today_total || 0),
         monthlyTotal: Number(expTotalsRow?.month_total || 0),
@@ -424,6 +425,131 @@ router.post('/admin/payments', requireRole('admin'), async (req, res, next) => {
     });
 
     if (result.status === 201) {
+      triggerBackgroundSync();
+    }
+    return res.status(result.status).json(result.body);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * PUT /api/khata/admin/upi
+ * Save Admin UPI ID for member Google Pay / UPI settlements
+ */
+router.put('/admin/upi', requireRole('admin'), async (req, res, next) => {
+  try {
+    const familyId = req.user.familyId;
+    const rawUpi = typeof req.body?.upi_id === 'string' ? req.body.upi_id.trim() : '';
+
+    if (rawUpi && !/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$/.test(rawUpi)) {
+      return res.status(400).json({
+        error: 'Enter a valid UPI ID (e.g. prince@okicici)',
+      });
+    }
+
+    await db.transaction(async (tx) => {
+      await tx.run('UPDATE families SET admin_upi_id = ? WHERE id = ?', [
+        rawUpi || null,
+        familyId,
+      ]);
+      await bumpFamilySyncVersion(tx, familyId);
+    });
+
+    return res.json({
+      message: rawUpi ? `Saved Admin UPI ID: ${rawUpi}` : 'Cleared Admin UPI ID',
+      adminUpiId: rawUpi,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/khata/admin/members/:id/settle
+ * Settle a member's account: clear their order/expense history, reset balance to 0,
+ * and preserve the settled expense total inside shopkeeper_settings.opening_balance.
+ */
+router.post('/admin/members/:id/settle', requireRole('admin'), async (req, res, next) => {
+  try {
+    const familyId = req.user.familyId;
+    const targetMemberId = Number(req.params.id);
+    if (!Number.isInteger(targetMemberId) || targetMemberId <= 0) {
+      return res.status(400).json({ error: 'Invalid member ID' });
+    }
+
+    const idempotencyKey = extractIdempotencyKey(req);
+
+    const result = await db.transaction(async (tx) => {
+      if (idempotencyKey) {
+        const cached = await getIdempotentResponse(tx, {
+          familyId,
+          memberId: req.user.id,
+          endpoint: `POST /api/khata/admin/members/${targetMemberId}/settle`,
+          key: idempotencyKey,
+        });
+        if (cached) return cached;
+      }
+
+      const member = await tx.get(
+        `SELECT m.id, m.name, m.opening_balance
+         FROM members m
+         JOIN family_members fm ON fm.member_id = m.id
+         WHERE fm.family_id = ? AND m.id = ?`,
+        [familyId, targetMemberId]
+      );
+      if (!member) {
+        return { status: 404, body: { error: 'Member not found in your family' } };
+      }
+
+      const expRow = await tx.get(
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ?',
+        [familyId, targetMemberId]
+      );
+      const memberExpensesTotal = Number(expRow?.total || 0);
+      const settledAmount = Number(member.opening_balance || 0) + memberExpensesTotal;
+
+      // Preserve the member's accepted expenses inside shopkeeper opening_balance so shopkeeper totals stay intact
+      if (memberExpensesTotal > 0) {
+        await tx.run(
+          'UPDATE shopkeeper_settings SET opening_balance = opening_balance + ? WHERE family_id = ?',
+          [memberExpensesTotal, familyId]
+        );
+      }
+
+      await tx.run('DELETE FROM expenses WHERE family_id = ? AND member_id = ?', [
+        familyId,
+        targetMemberId,
+      ]);
+      await tx.run('DELETE FROM daily_orders WHERE family_id = ? AND member_id = ?', [
+        familyId,
+        targetMemberId,
+      ]);
+      await tx.run('UPDATE members SET opening_balance = 0 WHERE id = ?', [targetMemberId]);
+
+      await bumpFamilySyncVersion(tx, familyId);
+
+      const responseBody = {
+        message: `Settled ${member.name}'s account (₹${settledAmount} cleared). History reset to ₹0.`,
+        memberId: targetMemberId,
+        settledAmount,
+      };
+
+      if (idempotencyKey) {
+        await saveIdempotentResponse(tx, {
+          familyId,
+          memberId: req.user.id,
+          endpoint: `POST /api/khata/admin/members/${targetMemberId}/settle`,
+          key: idempotencyKey,
+          status: 200,
+          body: responseBody,
+        });
+      }
+
+      return { status: 200, body: responseBody };
+    });
+
+    if (result.status === 200) {
       triggerBackgroundSync();
     }
     return res.status(result.status).json(result.body);

@@ -84,6 +84,21 @@ const MIGRATIONS = [
       `);
     },
   },
+  {
+    id: '003_member_settle_and_upi_id',
+    up: async () => {
+      if (db.type === 'postgres') {
+        await db.exec(`
+          ALTER TABLE families ADD COLUMN IF NOT EXISTS admin_upi_id TEXT;
+        `);
+      } else {
+        const cols = await db.query('PRAGMA table_info(families)');
+        if (!cols.some((c) => c.name === 'admin_upi_id')) {
+          await db.exec('ALTER TABLE families ADD COLUMN admin_upi_id TEXT;');
+        }
+      }
+    },
+  },
 ];
 
 async function runMigrations() {

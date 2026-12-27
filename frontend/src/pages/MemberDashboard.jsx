@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clock,
   Edit3,
+  IndianRupee,
   PlusCircle,
   Trash2,
   Wallet,
@@ -181,6 +182,27 @@ export function MemberDashboard() {
     }
   };
 
+  const handleGooglePay = () => {
+    const amount = Number(data?.summary?.currentOutstanding || 0);
+    if (amount <= 0) return;
+
+    const adminUpiId = (data?.adminUpiId || '').trim();
+    if (!adminUpiId) {
+      setError(
+        `Ask ${data?.adminName || 'Admin'} to save their Google Pay / UPI ID in Balances & Pay first.`
+      );
+      return;
+    }
+
+    setError('');
+    const payeeName = data?.adminName || 'Prince';
+    const note = `Chai Khata (${data?.member?.name || 'Member'})`;
+    const upiUrl = `upi://pay?pa=${encodeURIComponent(adminUpiId)}&pn=${encodeURIComponent(
+      payeeName
+    )}&am=${amount}&cu=INR&tn=${encodeURIComponent(note)}`;
+    window.location.href = upiUrl;
+  };
+
   if (loading) {
     return <Spinner label="Loading your Chai Khata..." />;
   }
@@ -203,8 +225,16 @@ export function MemberDashboard() {
               {data?.summary?.todayAcceptedTotal ?? 0}
             </p>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-[#DCE8F5] border border-[#E4EAF2] flex items-center justify-center text-[#142B4A]">
-            <Wallet className="w-6 h-6" strokeWidth={1.8} />
+          <div className="flex items-center gap-3">
+            {(data?.summary?.currentOutstanding ?? 0) > 0 && (
+              <Button type="button" size="lg" onClick={handleGooglePay}>
+                <IndianRupee className="w-4 h-4" />
+                Pay ₹{data?.summary?.currentOutstanding}
+              </Button>
+            )}
+            <div className="w-12 h-12 rounded-2xl bg-[#DCE8F5] border border-[#E4EAF2] flex items-center justify-center text-[#142B4A]">
+              <Wallet className="w-6 h-6" strokeWidth={1.8} />
+            </div>
           </div>
         </div>
       </Card>

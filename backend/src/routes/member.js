@@ -17,10 +17,21 @@ router.get('/dashboard', async (req, res, next) => {
     const monthPrefix = todayDate.slice(0, 7);
     const familyId = req.user.familyId;
 
-    const [memberRow, familyRow, todayOrders, allOrders, expSumRow, monthRow, dayRow] =
+    const [memberRow, familyRow, adminRow, todayOrders, allOrders, expSumRow, monthRow, dayRow] =
       await Promise.all([
         db.get('SELECT opening_balance FROM members WHERE id = ?', [req.user.id]),
-        db.get('SELECT sync_version, updated_at FROM families WHERE id = ?', [familyId]),
+        db.get('SELECT sync_version, admin_upi_id, updated_at FROM families WHERE id = ?', [
+          familyId,
+        ]),
+        db.get(
+          `SELECT m.name
+           FROM members m
+           JOIN family_members fm ON fm.member_id = m.id
+           WHERE fm.family_id = ? AND m.role = 'admin'
+           ORDER BY m.id ASC
+           LIMIT 1`,
+          [familyId]
+        ),
         db.query(
           'SELECT * FROM daily_orders WHERE family_id = ? AND member_id = ? AND order_date = ? ORDER BY id DESC',
           [familyId, req.user.id, todayDate]
@@ -57,6 +68,8 @@ router.get('/dashboard', async (req, res, next) => {
     res.json({
       member: req.user,
       syncVersion: Number(familyRow?.sync_version || 1),
+      adminUpiId: familyRow?.admin_upi_id || '',
+      adminName: adminRow?.name || 'Admin',
       system: {
         dbConnected: true,
       },
