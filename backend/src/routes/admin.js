@@ -622,4 +622,43 @@ router.post('/sheets/sync', async (_req, res, next) => {
   }
 });
 
+/**
+ * POST /api/admin/database/clear-all
+ * Clear all orders, expenses, shopkeeper payments/balances, member opening balances,
+ * settlement claims, and PIN reset requests while keeping the 6 login accounts & UPI ID intact.
+ */
+router.post('/database/clear-all', async (req, res, next) => {
+  try {
+    if (req.body?.confirm !== 'CLEAR_ALL') {
+      return res.status(400).json({ error: 'Confirmation required (confirm: "CLEAR_ALL")' });
+    }
+    const familyId = req.user.familyId;
+
+    await db.transaction(async (tx) => {
+      await tx.run('DELETE FROM expenses WHERE family_id = ?', [familyId]);
+      await tx.run('DELETE FROM daily_orders WHERE family_id = ?', [familyId]);
+      await tx.run('DELETE FROM shopkeeper_payments WHERE family_id = ?', [familyId]);
+      await tx.run('DELETE FROM settlement_claims WHERE family_id = ?', [familyId]);
+      await tx.run('DELETE FROM pin_reset_requests WHERE family_id = ?', [familyId]);
+      await tx.run('DELETE FROM daily_accounts WHERE family_id = ?', [familyId]);
+      await tx.run('DELETE FROM idempotency_keys WHERE family_id = ?', [familyId]);
+      await tx.run('UPDATE shopkeeper_settings SET opening_balance = 0 WHERE family_id = ?', [
+        familyId,
+      ]);
+      await tx.run(
+        `UPDATE members SET opening_balance = 0
+         WHERE id IN (SELECT member_id FROM family_members WHERE family_id = ?)`,
+        [familyId]
+      );
+      await bumpFamilySyncVersion(tx, familyId);
+    });
+
+    return res.json({
+      message: 'All orders, expenses, shopkeeper data, and member balances cleared to ₹0.',
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 module.exports = router;
