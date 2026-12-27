@@ -209,7 +209,7 @@ export function LoginPage() {
                       />
                     </button>
                     {dropdownOpen && (
-                      <div className="absolute left-0 right-0 mt-1.5 z-30 rounded-xl bg-white border border-[#E4EAF2] shadow-[0_14px_30px_-10px_rgba(20,43,74,0.22)] py-1 max-h-60 overflow-y-auto">
+                      <div className="absolute left-0 right-0 mt-1.5 z-40 rounded-xl bg-white border border-[#E4EAF2] shadow-[0_14px_30px_-10px_rgba(20,43,74,0.22)] py-1 max-h-80 overflow-y-auto">
                         {members.map((m) => {
                           const isPrince = m.username === 'prince';
                           const selected = m.username === selectedUsername;
@@ -221,7 +221,7 @@ export function LoginPage() {
                                 setSelectedUsername(m.username);
                                 setDropdownOpen(false);
                               }}
-                              className={`w-full text-left px-4 py-2.5 text-sm transition-colors cursor-pointer ${
+                              className={`w-full text-left px-4 py-2 text-sm transition-colors cursor-pointer ${
                                 selected
                                   ? 'bg-[#DCE8F5]/70 text-[#142B4A]'
                                   : 'text-[#17263B] hover:bg-[#F5F8FC]'

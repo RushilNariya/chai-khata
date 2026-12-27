@@ -13,6 +13,7 @@ export function AdminFinancePage() {
 
   const [payAmount, setPayAmount] = useState('');
   const [paying, setPaying] = useState(false);
+  const [confirmShopkeeperPay, setConfirmShopkeeperPay] = useState(false);
   const [confirmSettleId, setConfirmSettleId] = useState(null);
   const [settlingId, setSettlingId] = useState(null);
   const [claimActionId, setClaimActionId] = useState(null);
@@ -81,7 +82,7 @@ export function AdminFinancePage() {
       ? Math.max(0, shopkeeper.pendingAmount - parsedPay)
       : null;
 
-  const handlePayShopkeeper = async (e) => {
+  const handlePayShopkeeper = (e) => {
     e.preventDefault();
     setError('');
     setFeedback('');
@@ -97,6 +98,12 @@ export function AdminFinancePage() {
       return;
     }
 
+    setConfirmShopkeeperPay(true);
+  };
+
+  const handleConfirmShopkeeperPayment = async () => {
+    setError('');
+    setFeedback('');
     setPaying(true);
     try {
       const idempotencyKey =
@@ -112,6 +119,7 @@ export function AdminFinancePage() {
           payment_mode: 'cash',
         }),
       });
+      setConfirmShopkeeperPay(false);
       setFeedback(res.message);
       setPayAmount('');
       await loadFinance(true);
@@ -243,7 +251,7 @@ export function AdminFinancePage() {
 
       {/* 1. Simple Shopkeeper Balance & Payment */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card glass elevated title="Shopkeeper Account" subtitle="Live total bill, paid amount, and remaining">
+        <Card glass elevated title="Shopkeeper Account" subtitle="Remaining balance and payment recording">
           <div className="space-y-4">
             <div className="p-4 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] flex items-center justify-between">
               <div>
@@ -256,21 +264,6 @@ export function AdminFinancePage() {
               </div>
               <div className="w-12 h-12 rounded-xl bg-[#D99A35]/12 border border-[#D99A35]/30 flex items-center justify-center text-[#D99A35]">
                 <Wallet className="w-6 h-6" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <div className="p-3 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2]">
-                <span className="text-xs text-[#748197] block">Total Bill</span>
-                <span className="text-lg font-bold text-[#142B4A] tabular-nums">
-                  ₹{shopkeeper.totalBill}
-                </span>
-              </div>
-              <div className="p-3 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2]">
-                <span className="text-xs text-[#748197] block">Already Paid</span>
-                <span className="text-lg font-bold text-[#269B70] tabular-nums">
-                  ₹{shopkeeper.totalPaid}
-                </span>
               </div>
             </div>
 
@@ -307,12 +300,66 @@ export function AdminFinancePage() {
           </div>
         </Card>
 
+        {confirmShopkeeperPay && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#142B4A]/35 backdrop-blur-xs">
+            <div className="w-full max-w-xs">
+              <Card
+                className="lg-3d-card !border-[#DCE8F5]"
+                title="Confirm Payment"
+                subtitle={`Amount: ₹${parsedPay} · New Remaining: ₹${previewRemaining ?? 0}`}
+              >
+                <p className="text-sm text-[#17263B] mb-4">
+                  You already paid?
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Button
+                    type="button"
+                    loading={paying}
+                    onClick={handleConfirmShopkeeperPayment}
+                  >
+                    Yes
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={paying}
+                    onClick={() => setConfirmShopkeeperPay(false)}
+                  >
+                    No
+                  </Button>
+                </div>
+              </Card>
+            </div>
+          </div>
+        )}
+
         {/* Payment History */}
-        <Card elevated title="Shopkeeper Payment History" subtitle="Preserved settlement records">
+        <Card elevated title="Shopkeeper Payment History" subtitle="When and how much you paid the shopkeeper">
           {(paymentsData?.payments || []).length === 0 ? (
             <p className="text-sm text-[#748197] py-6">No payments recorded yet.</p>
           ) : (
-            <div className="overflow-x-auto max-h-72">
+            <>
+              <div className="space-y-2 md:hidden max-h-72 overflow-y-auto">
+                {paymentsData.payments.map((p) => (
+                  <div
+                    key={p.id}
+                    className="p-3 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <p className="font-mono text-xs font-semibold text-[#17263B]">
+                        {p.payment_date}
+                      </p>
+                      <p className="text-[11px] text-[#748197]">
+                        Paid by {p.recorded_by_name}
+                      </p>
+                    </div>
+                    <span className="font-bold text-sm text-[#269B70] tabular-nums">
+                      ₹{p.amount}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block overflow-x-auto max-h-72">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-[#E4EAF2] text-[11px] text-[#385B83] uppercase tracking-wider">
@@ -336,6 +383,7 @@ export function AdminFinancePage() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </Card>
       </div>
