@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Lock, Server, Shield, User } from 'lucide-react';
-import { apiRequest, getApiBaseUrl, setCustomApiBaseUrl } from '../api/client';
+import { KeyRound, Lock, Shield, User } from 'lucide-react';
+import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Alert, Button, Card } from '../components/ui/CommonUI';
 
@@ -12,8 +12,6 @@ export function LoginPage() {
   const [loadingMembers, setLoadingMembers] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [showServerCfg, setShowServerCfg] = useState(false);
-  const [apiUrl, setApiUrl] = useState(() => getApiBaseUrl());
 
   const loadMembers = () => {
     setLoadingMembers(true);
@@ -160,35 +158,6 @@ export function LoginPage() {
               Default initial PIN: <span className="font-mono font-semibold text-[#142B4A]">1234</span>
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowServerCfg((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-[11px] text-[#385B83] hover:text-[#142B4A] cursor-pointer"
-          >
-            <Server className="w-3 h-3" />
-            {showServerCfg ? 'Hide Server Endpoint' : 'Server Endpoint'}
-          </button>
-          {showServerCfg && (
-            <div className="w-full mt-2 p-3 rounded-xl lg-glass flex gap-2">
-              <input
-                type="url"
-                value={apiUrl}
-                onChange={(e) => setApiUrl(e.target.value)}
-                placeholder="https://your-api.onrender.com/api"
-                className="lg-input flex-1 px-2.5 py-1.5 rounded-lg text-xs"
-              />
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  setCustomApiBaseUrl(apiUrl);
-                  loadMembers();
-                }}
-              >
-                Save
-              </Button>
-            </div>
-          )}
         </div>
       </div>
     </div>
