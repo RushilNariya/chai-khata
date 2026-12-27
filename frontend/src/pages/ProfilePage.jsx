@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Save, Smartphone, UserCircle } from 'lucide-react';
+import { KeyRound, Save, Smartphone, Trash2, UserCircle } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Alert, Badge, Button, Card } from '../components/ui/CommonUI';
@@ -23,6 +23,10 @@ export function ProfilePage() {
   const [upiSaving, setUpiSaving] = useState(false);
   const [upiMsg, setUpiMsg] = useState('');
   const [upiErr, setUpiErr] = useState('');
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [clearMsg, setClearMsg] = useState('');
+  const [clearErr, setClearErr] = useState('');
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -108,6 +112,24 @@ export function ProfilePage() {
       setUpiErr(err.message || 'Failed to update UPI ID');
     } finally {
       setUpiSaving(false);
+    }
+  };
+
+  const handleClearAllData = async () => {
+    setClearMsg('');
+    setClearErr('');
+    setClearingAll(true);
+    try {
+      const res = await apiRequest('/admin/database/clear-all', {
+        method: 'POST',
+        body: JSON.stringify({ confirm: 'CLEAR_ALL' }),
+      });
+      setConfirmClearAll(false);
+      setClearMsg(res.message);
+    } catch (err) {
+      setClearErr(err.message || 'Failed to clear data');
+    } finally {
+      setClearingAll(false);
     }
   };
 
@@ -283,6 +305,58 @@ export function ProfilePage() {
               Save UPI ID
             </Button>
           </form>
+        </Card>
+      )}
+
+      {isAdmin && (
+        <Card
+          elevated
+          title="Reset All Data"
+          subtitle="Clear all orders, expenses, shopkeeper payments, and balances to ₹0 while keeping all 6 login accounts"
+        >
+          <div className="space-y-3">
+            {clearErr && <Alert type="error">{clearErr}</Alert>}
+            {clearMsg && <Alert type="success">{clearMsg}</Alert>}
+
+            {!confirmClearAll ? (
+              <Button
+                type="button"
+                variant="danger"
+                onClick={() => {
+                  setClearMsg('');
+                  setClearErr('');
+                  setConfirmClearAll(true);
+                }}
+              >
+                <Trash2 className="w-4 h-4" />
+                Clear All Orders &amp; Balances
+              </Button>
+            ) : (
+              <div className="p-3.5 rounded-xl bg-[#D65D69]/8 border border-[#D65D69]/30 space-y-3">
+                <p className="text-sm text-[#17263B] font-medium">
+                  Are you sure you want to delete all orders, shopkeeper history, and reset every balance to ₹0?
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="danger"
+                    loading={clearingAll}
+                    onClick={handleClearAllData}
+                  >
+                    Yes, Clear Everything
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={clearingAll}
+                    onClick={() => setConfirmClearAll(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
         </Card>
       )}
     </div>
