@@ -6,6 +6,7 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [showResetPinModal, setShowResetPinModal] = useState(false);
 
   const restoreSession = useCallback(async () => {
     const token = getStoredToken();
@@ -37,12 +38,14 @@ export function AuthProvider({ children }) {
     });
     setStoredToken(data.token);
     setUser(data.member);
+    setShowResetPinModal(String(pin || '').trim() === '1234');
     return data.member;
   };
 
   const logout = () => {
     setStoredToken(null);
     setUser(null);
+    setShowResetPinModal(false);
   };
 
   const refreshUser = async () => {
@@ -57,6 +60,8 @@ export function AuthProvider({ children }) {
         user,
         loading,
         isAdmin: user?.role === 'admin',
+        showResetPinModal,
+        setShowResetPinModal,
         login,
         logout,
         refreshUser,

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Lock, Shield, User } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Lock, Shield, User } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Alert, Button, Card } from '../components/ui/CommonUI';
@@ -8,10 +8,22 @@ export function LoginPage() {
   const { login } = useAuth();
   const [members, setMembers] = useState([]);
   const [selectedUsername, setSelectedUsername] = useState('prince');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [pin, setPin] = useState('');
   const [loadingMembers, setLoadingMembers] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    const onOutside = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, []);
 
   const loadMembers = () => {
     setLoadingMembers(true);
@@ -73,7 +85,7 @@ export function LoginPage() {
             Chai Khata
           </h1>
           <p className="text-sm text-[#748197] mt-1">
-            Sign in with your member account and security PIN
+            Login with Your Name and Security PIN
           </p>
         </div>
 
@@ -86,24 +98,61 @@ export function LoginPage() {
                 htmlFor="member-select"
                 className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-2"
               >
-                Member Account
+                Account Name
               </label>
-              <div className="relative">
-                <User className="w-4 h-4 text-[#385B83] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div className="relative" ref={dropdownRef}>
+                <User className="w-4 h-4 text-[#385B83] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
                 {members.length > 0 ? (
-                  <select
-                    id="member-select"
-                    value={selectedUsername}
-                    onChange={(e) => setSelectedUsername(e.target.value)}
-                    disabled={loadingMembers || submitting}
-                    className="lg-input w-full pl-10 pr-3 py-2.5 rounded-xl text-sm"
-                  >
-                    {members.map((m) => (
-                      <option key={m.id} value={m.username} className="bg-white text-[#17263B]">
-                        {m.name} ({m.role === 'admin' ? 'Admin' : 'Member'})
-                      </option>
-                    ))}
-                  </select>
+                  <>
+                    <button
+                      id="member-select"
+                      type="button"
+                      disabled={loadingMembers || submitting}
+                      onClick={() => setDropdownOpen((v) => !v)}
+                      className="lg-input w-full pl-10 pr-9 py-2.5 rounded-xl text-sm text-left flex items-center justify-between cursor-pointer"
+                    >
+                      <span
+                        className={
+                          selectedUsername === 'prince'
+                            ? 'font-bold text-[#142B4A]'
+                            : 'font-normal text-[#17263B]'
+                        }
+                      >
+                        {members.find((m) => m.username === selectedUsername)?.name ||
+                          selectedUsername}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[#385B83] transition-transform ${
+                          dropdownOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {dropdownOpen && (
+                      <div className="absolute left-0 right-0 mt-1.5 z-30 rounded-xl bg-white border border-[#E4EAF2] shadow-[0_14px_30px_-10px_rgba(20,43,74,0.22)] py-1 max-h-60 overflow-y-auto">
+                        {members.map((m) => {
+                          const isPrince = m.username === 'prince';
+                          const selected = m.username === selectedUsername;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedUsername(m.username);
+                                setDropdownOpen(false);
+                              }}
+                              className={`w-full text-left px-4 py-2.5 text-sm transition-colors cursor-pointer ${
+                                selected
+                                  ? 'bg-[#DCE8F5]/70 text-[#142B4A]'
+                                  : 'text-[#17263B] hover:bg-[#F5F8FC]'
+                              } ${isPrince ? 'font-bold' : 'font-normal'}`}
+                            >
+                              {m.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <input
                     id="member-select"
