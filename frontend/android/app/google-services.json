@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "803979305686",
+    "project_id": "chai-khata-16501",
+    "storage_bucket": "chai-khata-16501.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:803979305686:android:e2be99acf9cfcdbc981f77",
+        "android_client_info": {
+          "package_name": "com.chaikhata.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDtFCVSl3xQsoAsFBpp7o6_f4yM7lO3z_A"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

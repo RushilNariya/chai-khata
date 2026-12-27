@@ -43,6 +43,13 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
+    const fcmToken = localStorage.getItem('ck_fcm_token');
+    if (fcmToken) {
+      apiRequest('/sync/push-token', {
+        method: 'DELETE',
+        body: JSON.stringify({ token: fcmToken }),
+      }).catch(() => {});
+    }
     setStoredToken(null);
     setUser(null);
     setShowResetPinModal(false);

@@ -3,6 +3,7 @@ const db = require('../db');
 const { authenticateJWT } = require('../middleware/auth');
 const { getTodayDate, validateOrderInput } = require('../utils/orders');
 const { bumpFamilySyncVersion } = require('../utils/syncVersion');
+const { sendPushToAdmins } = require('../services/pushNotifications');
 const {
   extractIdempotencyKey,
   getIdempotentResponse,
@@ -142,6 +143,15 @@ router.post('/', async (req, res, next) => {
 
       return { status: 201, body: responseBody };
     });
+
+    if (result.status === 201 && result.body?.order) {
+      const o = result.body.order;
+      void sendPushToAdmins(familyId, {
+        title: `New Order from ${req.user.name}`,
+        body: `₹${o.total_amount} • Tea ₹${o.tea_price}, Gathiya ${o.gathiya_qty}, Wafers ${o.wafers_qty}`,
+        data: { type: 'order_submitted', route: '/admin', orderId: o.id },
+      }).catch(() => {});
+    }
 
     return res.status(result.status).json(result.body);
   } catch (err) {

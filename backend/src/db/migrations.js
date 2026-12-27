@@ -182,6 +182,40 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    id: '007_fcm_device_tokens',
+    async up() {
+      if (db.type === 'postgres') {
+        await db.exec(`
+          CREATE TABLE IF NOT EXISTS fcm_device_tokens (
+            id SERIAL PRIMARY KEY,
+            member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            family_id INTEGER NOT NULL DEFAULT 1,
+            token TEXT NOT NULL UNIQUE,
+            platform VARCHAR(20) NOT NULL DEFAULT 'android',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+          CREATE INDEX IF NOT EXISTS idx_fcm_tokens_member ON fcm_device_tokens(member_id);
+          CREATE INDEX IF NOT EXISTS idx_fcm_tokens_family ON fcm_device_tokens(family_id);
+        `);
+      } else {
+        await db.exec(`
+          CREATE TABLE IF NOT EXISTS fcm_device_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            family_id INTEGER NOT NULL DEFAULT 1,
+            token TEXT NOT NULL UNIQUE,
+            platform TEXT NOT NULL DEFAULT 'android',
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+          );
+          CREATE INDEX IF NOT EXISTS idx_fcm_tokens_member ON fcm_device_tokens(member_id);
+          CREATE INDEX IF NOT EXISTS idx_fcm_tokens_family ON fcm_device_tokens(family_id);
+        `);
+      }
+    },
+  },
 ];
 
 async function runMigrations() {

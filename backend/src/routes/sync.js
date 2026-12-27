@@ -1,6 +1,7 @@
 const express = require('express');
 const db = require('../db');
 const { authenticateJWT } = require('../middleware/auth');
+const { registerDeviceToken, unregisterDeviceToken } = require('../services/pushNotifications');
 
 const router = express.Router();
 
@@ -148,6 +149,44 @@ router.get('/notifications', async (req, res, next) => {
       syncVersion: Number(family?.sync_version || 1),
       events,
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/sync/push-token
+ * Register or refresh an FCM device token for the authenticated user.
+ */
+router.post('/push-token', async (req, res, next) => {
+  try {
+    const { token, platform } = req.body || {};
+    if (!token || typeof token !== 'string' || token.trim().length < 10) {
+      return res.status(400).json({ error: 'Valid FCM token is required' });
+    }
+    await registerDeviceToken({
+      memberId: req.user.id,
+      familyId: req.user.familyId || 1,
+      token: token.trim(),
+      platform: platform || 'android',
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * DELETE /api/sync/push-token
+ * Remove an FCM device token on logout so the logged-out user stops receiving pushes on this device.
+ */
+router.delete('/push-token', async (req, res, next) => {
+  try {
+    const { token } = req.body || {};
+    if (token && typeof token === 'string') {
+      await unregisterDeviceToken({ memberId: req.user.id, token: token.trim() });
+    }
+    return res.json({ ok: true });
   } catch (err) {
     return next(err);
   }

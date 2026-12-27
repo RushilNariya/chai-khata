@@ -10,6 +10,7 @@ const {
   saveIdempotentResponse,
 } = require('../utils/idempotency');
 const { triggerBackgroundSync } = require('../services/googleSheets');
+const { sendPushToMember } = require('../services/pushNotifications');
 
 const router = express.Router();
 
@@ -832,6 +833,13 @@ router.post(
 
       if (result.status === 200) {
         triggerBackgroundSync();
+        if (result.body?.memberId) {
+          void sendPushToMember(result.body.memberId, {
+            title: 'Payment Verified ✓',
+            body: `Admin confirmed your payment of ₹${result.body.settledAmount}. Your balance is now ₹0.`,
+            data: { type: 'payment_confirmed', route: '/member/khata' },
+          }).catch(() => {});
+        }
       }
       return res.status(result.status).json(result.body);
     } catch (err) {
@@ -881,11 +889,21 @@ router.post(
 
         return {
           status: 200,
+          memberId: claim.member_id,
+          amount: claim.amount,
           body: {
             message: `Rejected ${claim.member_name}'s payment claim. Balance unchanged.`,
           },
         };
       });
+
+      if (result.status === 200 && result.memberId) {
+        void sendPushToMember(result.memberId, {
+          title: 'Payment Claim Rejected',
+          body: `Admin rejected your ₹${result.amount} payment claim. Balance remains unchanged.`,
+          data: { type: 'payment_rejected', route: '/member/khata' },
+        }).catch(() => {});
+      }
 
       return res.status(result.status).json(result.body);
     } catch (err) {

@@ -5,6 +5,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { buildShopkeeperSummary, getTodayDate } = require('../utils/orders');
 const { bumpFamilySyncVersion } = require('../utils/syncVersion');
 const { getSyncStatus, syncToGoogleSheets, triggerBackgroundSync } = require('../services/googleSheets');
+const { sendPushToMember } = require('../services/pushNotifications');
 
 const router = express.Router();
 
@@ -140,11 +141,20 @@ router.post('/pin-resets/:id/approve', async (req, res, next) => {
 
       return {
         status: 200,
+        memberId: row.member_id,
         body: {
           message: `Approved Forgot PIN for ${row.member_name}. They can now set a new PIN.`,
         },
       };
     });
+
+    if (result.status === 200 && result.memberId) {
+      void sendPushToMember(result.memberId, {
+        title: 'Forgot PIN Approved',
+        body: 'Admin approved your PIN reset request. Open Chai Khata to set a new PIN.',
+        data: { type: 'pin_reset_approved', route: '/login' },
+      }).catch(() => {});
+    }
 
     return res.status(result.status).json(result.body);
   } catch (err) {
@@ -188,11 +198,20 @@ router.post('/pin-resets/:id/reject', async (req, res, next) => {
 
       return {
         status: 200,
+        memberId: row.member_id,
         body: {
           message: `Rejected Forgot PIN request for ${row.member_name}.`,
         },
       };
     });
+
+    if (result.status === 200 && result.memberId) {
+      void sendPushToMember(result.memberId, {
+        title: 'Forgot PIN Rejected',
+        body: 'Admin rejected your Forgot PIN request.',
+        data: { type: 'pin_reset_rejected', route: '/login' },
+      }).catch(() => {});
+    }
 
     return res.status(result.status).json(result.body);
   } catch (err) {
@@ -440,6 +459,13 @@ router.post('/orders/:id/accept', async (req, res, next) => {
       return res.status(result.status).json({ error: result.error });
     }
     triggerBackgroundSync();
+    if (result.order) {
+      void sendPushToMember(result.order.member_id, {
+        title: 'Order Accepted ✓',
+        body: `Your order of ₹${result.order.total_amount} was accepted by Admin.`,
+        data: { type: 'order_accepted', route: '/member', orderId: result.order.id },
+      }).catch(() => {});
+    }
     return res.json({
       message: 'Order accepted and recorded in expenses',
       order: result.order,
@@ -511,6 +537,13 @@ router.post('/orders/:id/reject', async (req, res, next) => {
     if (result.error) {
       return res.status(result.status).json({ error: result.error });
     }
+    if (result.order) {
+      void sendPushToMember(result.order.member_id, {
+        title: 'Order Rejected',
+        body: `Your order of ₹${result.order.total_amount} was rejected by Admin.`,
+        data: { type: 'order_rejected', route: '/member', orderId: result.order.id },
+      }).catch(() => {});
+    }
     return res.json({
       message: 'Order rejected',
       order: result.order,
@@ -550,6 +583,7 @@ router.post('/orders/accept-all', async (req, res, next) => {
 
       let acceptedCount = 0;
       let totalAcceptedAmount = 0;
+      const acceptedByMember = new Map();
       const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
 
       for (const order of pendingOrders) {
@@ -577,6 +611,11 @@ router.post('/orders/accept-all', async (req, res, next) => {
           );
           acceptedCount += 1;
           totalAcceptedAmount += Number(order.total_amount);
+          const prev = acceptedByMember.get(order.member_id) || { count: 0, amount: 0 };
+          acceptedByMember.set(order.member_id, {
+            count: prev.count + 1,
+            amount: prev.amount + Number(order.total_amount),
+          });
         }
       }
 
@@ -584,7 +623,11 @@ router.post('/orders/accept-all', async (req, res, next) => {
         await bumpFamilySyncVersion(tx, familyId);
       }
 
-      return { acceptedCount, totalAcceptedAmount };
+      return {
+        acceptedCount,
+        totalAcceptedAmount,
+        memberNotifs: Array.from(acceptedByMember.entries()),
+      };
     });
 
     if (result.error) {
@@ -592,6 +635,13 @@ router.post('/orders/accept-all', async (req, res, next) => {
     }
     if (result.acceptedCount > 0) {
       triggerBackgroundSync();
+      for (const [memberId, info] of result.memberNotifs || []) {
+        void sendPushToMember(memberId, {
+          title: 'Order Accepted ✓',
+          body: `${info.count} order(s) totalling ₹${info.amount} accepted by Admin.`,
+          data: { type: 'order_accepted', route: '/member' },
+        }).catch(() => {});
+      }
     }
     return res.json({
       message:
@@ -599,7 +649,8 @@ router.post('/orders/accept-all', async (req, res, next) => {
           ? `Accepted ${result.acceptedCount} pending order(s)`
           : 'No pending orders to accept',
       orderDate,
-      ...result,
+      acceptedCount: result.acceptedCount,
+      totalAcceptedAmount: result.totalAcceptedAmount,
     });
   } catch (err) {
     return next(err);

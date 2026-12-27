@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
+import { PushNotifications } from '@capacitor/push-notifications';
 import {
   BarChart3,
   Bell,
@@ -89,6 +90,8 @@ export function AppLayout({ activeTab, onTabChange, children }) {
 
   useEffect(() => {
     const isNative = Capacitor.isNativePlatform();
+    const pushListeners = [];
+
     if (isNative) {
       LocalNotifications.requestPermissions()
         .then(() =>
@@ -103,6 +106,68 @@ export function AppLayout({ activeTab, onTabChange, children }) {
           })
         )
         .catch(() => {});
+
+      const setupPush = async () => {
+        try {
+          let perm = await PushNotifications.checkPermissions();
+          if (perm.receive === 'prompt') {
+            perm = await PushNotifications.requestPermissions();
+          }
+          if (perm.receive !== 'granted') return;
+
+          const regListener = await PushNotifications.addListener('registration', async (token) => {
+            try {
+              localStorage.setItem('ck_fcm_token', token.value);
+              await apiRequest('/sync/push-token', {
+                method: 'POST',
+                body: JSON.stringify({
+                  token: token.value,
+                  platform: Capacitor.getPlatform(),
+                }),
+              });
+            } catch {
+              // Ignore transient registration sync errors
+            }
+          });
+          pushListeners.push(regListener);
+
+          const fgListener = await PushNotifications.addListener(
+            'pushNotificationReceived',
+            (notif) => {
+              setToastEvent({
+                id: `fcm-${Date.now()}`,
+                title: notif.title || 'Chai Khata',
+                body: notif.body || '',
+                createdAt: new Date().toISOString(),
+              });
+              if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+              toastTimerRef.current = setTimeout(() => setToastEvent(null), 5000);
+              loadNotifications();
+            }
+          );
+          pushListeners.push(fgListener);
+
+          const tapListener = await PushNotifications.addListener(
+            'pushNotificationActionPerformed',
+            (action) => {
+              const route = action?.notification?.data?.route || '';
+              if (route.includes('khata') && onTabChange) {
+                onTabChange('khata');
+              } else if (onTabChange) {
+                onTabChange('dashboard');
+              }
+              loadNotifications();
+            }
+          );
+          pushListeners.push(tapListener);
+
+          await PushNotifications.register();
+        } catch {
+          // Ignore push setup errors on unsupported environments
+        }
+      };
+
+      setupPush();
     }
 
     seenIdsRef.current = new Set();
@@ -125,8 +190,15 @@ export function AppLayout({ activeTab, onTabChange, children }) {
     return () => {
       clearInterval(interval);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      for (const l of pushListeners) {
+        try {
+          l.remove();
+        } catch {
+          // Ignore cleanup errors
+        }
+      }
     };
-  }, [user?.id, loadNotifications]);
+  }, [user?.id, loadNotifications, onTabChange]);
 
   const requestBrowserNotif = async () => {
     if (typeof Notification === 'undefined') return;
