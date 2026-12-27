@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../db');
 const { authenticateJWT } = require('../middleware/auth');
 const { getTodayDate } = require('../utils/orders');
+const { bumpFamilySyncVersion } = require('../utils/syncVersion');
 
 const router = express.Router();
 
@@ -17,46 +18,63 @@ router.get('/dashboard', async (req, res, next) => {
     const monthPrefix = todayDate.slice(0, 7);
     const familyId = req.user.familyId;
 
-    const [memberRow, familyRow, adminRow, todayOrders, allOrders, expSumRow, monthRow, dayRow] =
-      await Promise.all([
-        db.get('SELECT opening_balance FROM members WHERE id = ?', [req.user.id]),
-        db.get('SELECT sync_version, admin_upi_id, updated_at FROM families WHERE id = ?', [
-          familyId,
-        ]),
-        db.get(
-          `SELECT m.name
+    const [
+      memberRow,
+      familyRow,
+      adminRow,
+      todayOrders,
+      allOrders,
+      expSumRow,
+      monthRow,
+      dayRow,
+      pendingClaimRow,
+    ] = await Promise.all([
+      db.get('SELECT opening_balance FROM members WHERE id = ?', [req.user.id]),
+      db.get('SELECT sync_version, admin_upi_id, updated_at FROM families WHERE id = ?', [
+        familyId,
+      ]),
+      db.get(
+        `SELECT m.name
            FROM members m
            JOIN family_members fm ON fm.member_id = m.id
            WHERE fm.family_id = ? AND m.role = 'admin'
            ORDER BY m.id ASC
            LIMIT 1`,
-          [familyId]
-        ),
-        db.query(
-          'SELECT * FROM daily_orders WHERE family_id = ? AND member_id = ? AND order_date = ? ORDER BY id DESC',
-          [familyId, req.user.id, todayDate]
-        ),
-        db.query(
-          `SELECT id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status, reviewed_at, created_at, updated_at
+        [familyId]
+      ),
+      db.query(
+        'SELECT * FROM daily_orders WHERE family_id = ? AND member_id = ? AND order_date = ? ORDER BY id DESC',
+        [familyId, req.user.id, todayDate]
+      ),
+      db.query(
+        `SELECT id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status, reviewed_at, created_at, updated_at
            FROM daily_orders
            WHERE family_id = ? AND member_id = ?
            ORDER BY order_date DESC, id DESC
            LIMIT 30`,
-          [familyId, req.user.id]
-        ),
-        db.get(
-          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ?',
-          [familyId, req.user.id]
-        ),
-        db.get(
-          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ? AND expense_date LIKE ?',
-          [familyId, req.user.id, `${monthPrefix}%`]
-        ),
-        db.get(
-          'SELECT status FROM daily_accounts WHERE family_id = ? AND account_date = ?',
-          [familyId, todayDate]
-        ),
-      ]);
+        [familyId, req.user.id]
+      ),
+      db.get(
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ?',
+        [familyId, req.user.id]
+      ),
+      db.get(
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ? AND expense_date LIKE ?',
+        [familyId, req.user.id, `${monthPrefix}%`]
+      ),
+      db.get(
+        'SELECT status FROM daily_accounts WHERE family_id = ? AND account_date = ?',
+        [familyId, todayDate]
+      ),
+      db.get(
+        `SELECT id, amount, upi_ref, status, created_at
+           FROM settlement_claims
+           WHERE family_id = ? AND member_id = ? AND status = 'pending'
+           ORDER BY id DESC
+           LIMIT 1`,
+        [familyId, req.user.id]
+      ),
+    ]);
 
     const openingBalance = Number(memberRow?.opening_balance || 0);
     const newAcceptedExpenses = Number(expSumRow?.total || 0);
@@ -70,6 +88,7 @@ router.get('/dashboard', async (req, res, next) => {
       syncVersion: Number(familyRow?.sync_version || 1),
       adminUpiId: familyRow?.admin_upi_id || '',
       adminName: adminRow?.name || 'Admin',
+      pendingSettlementClaim: pendingClaimRow || null,
       system: {
         dbConnected: true,
       },
@@ -90,6 +109,77 @@ router.get('/dashboard', async (req, res, next) => {
     });
   } catch (err) {
     next(err);
+  }
+});
+
+/**
+ * POST /api/member/payment-claim
+ * Member submits "Yes, I Paid" after completing Google Pay / UPI transfer; awaits Admin verification.
+ */
+router.post('/payment-claim', async (req, res, next) => {
+  try {
+    const familyId = req.user.familyId;
+    const upiRef =
+      typeof req.body?.upi_ref === 'string' ? req.body.upi_ref.trim().slice(0, 80) : '';
+
+    const result = await db.transaction(async (tx) => {
+      const existing = await tx.get(
+        `SELECT id, amount, upi_ref, status, created_at
+         FROM settlement_claims
+         WHERE family_id = ? AND member_id = ? AND status = 'pending'
+         LIMIT 1`,
+        [familyId, req.user.id]
+      );
+      if (existing) {
+        return {
+          status: 200,
+          body: {
+            message: 'Payment confirmation is already pending Admin verification.',
+            claim: existing,
+          },
+        };
+      }
+
+      const [memberRow, expSumRow] = await Promise.all([
+        tx.get('SELECT opening_balance FROM members WHERE id = ?', [req.user.id]),
+        tx.get(
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ?',
+          [familyId, req.user.id]
+        ),
+      ]);
+
+      const currentOutstanding =
+        Number(memberRow?.opening_balance || 0) + Number(expSumRow?.total || 0);
+      if (currentOutstanding <= 0) {
+        return {
+          status: 400,
+          body: { error: 'Your balance is already ₹0.' },
+        };
+      }
+
+      const info = await tx.run(
+        `INSERT INTO settlement_claims (family_id, member_id, amount, upi_ref, status)
+         VALUES (?, ?, ?, ?, 'pending')`,
+        [familyId, req.user.id, currentOutstanding, upiRef || null]
+      );
+      const claim = await tx.get('SELECT * FROM settlement_claims WHERE id = ?', [
+        info.lastInsertRowid,
+      ]);
+
+      await bumpFamilySyncVersion(tx, familyId);
+
+      return {
+        status: 201,
+        body: {
+          message: `Payment of ₹${currentOutstanding} submitted for Admin verification.`,
+          claim,
+        },
+      };
+    });
+
+    return res.status(result.status).json(result.body);
+  } catch (err) {
+    return next(err);
   }
 });
 

@@ -15,6 +15,7 @@ export function AdminFinancePage() {
   const [paying, setPaying] = useState(false);
   const [confirmSettleId, setConfirmSettleId] = useState(null);
   const [settlingId, setSettlingId] = useState(null);
+  const [claimActionId, setClaimActionId] = useState(null);
   const syncVersionRef = useRef(null);
 
   const loadFinance = useCallback(async (silent = false) => {
@@ -144,6 +145,24 @@ export function AdminFinancePage() {
     }
   };
 
+  const handleClaimAction = async (claim, action) => {
+    setError('');
+    setFeedback('');
+    setClaimActionId(claim.id);
+    try {
+      const res = await apiRequest(
+        `/khata/admin/settlement-claims/${claim.id}/${action}`,
+        { method: 'POST' }
+      );
+      setFeedback(res.message);
+      await loadFinance(true);
+    } catch (err) {
+      setError(err.message || `Failed to ${action} payment claim`);
+    } finally {
+      setClaimActionId(null);
+    }
+  };
+
   if (loading && !overview) {
     return <Spinner label="Loading Balances..." />;
   }
@@ -167,6 +186,60 @@ export function AdminFinancePage() {
 
       {error && <Alert type="error">{error}</Alert>}
       {feedback && <Alert type="success">{feedback}</Alert>}
+
+      {(overview?.pendingSettlementClaims || []).length > 0 && (
+        <Card
+          glass
+          elevated
+          title={`Pending Payment Verifications (${overview.pendingSettlementClaims.length})`}
+          subtitle="Members who tapped 'Yes, I Paid' — verify receipt to reset their balance to ₹0"
+        >
+          <div className="space-y-2.5">
+            {overview.pendingSettlementClaims.map((claim) => {
+              const busy = claimActionId === claim.id;
+              return (
+                <div
+                  key={claim.id}
+                  className="p-3.5 rounded-xl bg-[#D99A35]/8 border border-[#D99A35]/30 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm text-[#17263B]">
+                      {claim.member_name} &middot;{' '}
+                      <span className="text-[#142B4A] font-bold tabular-nums">
+                        ₹{claim.amount}
+                      </span>
+                    </p>
+                    {claim.upi_ref && (
+                      <p className="text-xs text-[#748197] mt-0.5 font-mono truncate">
+                        Ref: {claim.upi_ref}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      loading={busy}
+                      onClick={() => handleClaimAction(claim, 'confirm')}
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      Verify Paid (₹0)
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() => handleClaimAction(claim, 'reject')}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Reject
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       {/* 1. Simple Shopkeeper Balance & Payment */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

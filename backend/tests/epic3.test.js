@@ -271,3 +271,43 @@ test('Admin UPI ID and member Settle -> Paid reset member history while preservi
   assert.equal(overviewAfter.data.shopkeeper.totalPaid, 30);
   assert.equal(overviewAfter.data.shopkeeper.pendingAmount, 15);
 });
+
+test('Hybrid Yes I Paid -> Admin Verify Paid resets member balance to 0 and preserves shopkeeper totals', async () => {
+  const dashBefore = await request('GET', '/api/member/dashboard', null, tokens.darshil);
+  assert.equal(dashBefore.status, 200);
+  assert.equal(dashBefore.data.summary.currentOutstanding, 20);
+
+  const claimRes = await request(
+    'POST',
+    '/api/member/payment-claim',
+    { upi_ref: 'UTR123456789' },
+    tokens.darshil
+  );
+  assert.equal(claimRes.status, 201);
+  assert.equal(claimRes.data.claim.amount, 20);
+  assert.equal(claimRes.data.claim.status, 'pending');
+
+  const adminOv = await request('GET', '/api/khata/admin/overview', null, tokens.prince);
+  assert.equal(adminOv.status, 200);
+  assert.equal(adminOv.data.pendingSettlementClaims.length, 1);
+  assert.equal(adminOv.data.pendingSettlementClaims[0].upi_ref, 'UTR123456789');
+
+  const confirmRes = await request(
+    'POST',
+    `/api/khata/admin/settlement-claims/${claimRes.data.claim.id}/confirm`,
+    {},
+    tokens.prince
+  );
+  assert.equal(confirmRes.status, 200);
+  assert.equal(confirmRes.data.settledAmount, 20);
+
+  const dashAfter = await request('GET', '/api/member/dashboard', null, tokens.darshil);
+  assert.equal(dashAfter.status, 200);
+  assert.equal(dashAfter.data.summary.currentOutstanding, 0);
+  assert.equal(dashAfter.data.pendingSettlementClaim, null);
+
+  const adminOvAfter = await request('GET', '/api/khata/admin/overview', null, tokens.prince);
+  assert.equal(adminOvAfter.data.pendingSettlementClaims.length, 0);
+  assert.equal(adminOvAfter.data.shopkeeper.totalBill, 45);
+  assert.equal(adminOvAfter.data.shopkeeper.pendingAmount, 15);
+});

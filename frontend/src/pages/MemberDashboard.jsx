@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   Clock,
   Edit3,
   IndianRupee,
@@ -31,6 +32,15 @@ export function MemberDashboard() {
   const [editingOrderId, setEditingOrderId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [historyLimit, setHistoryLimit] = useState(10);
+  const [showPayConfirm, setShowPayConfirm] = useState(() => {
+    try {
+      return sessionStorage.getItem('chai_khata_awaiting_pay') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [upiRef, setUpiRef] = useState('');
+  const [claimingPay, setClaimingPay] = useState(false);
   const syncVersionRef = useRef(null);
 
   const loadDashboard = useCallback(async (silent = false) => {
@@ -195,12 +205,48 @@ export function MemberDashboard() {
     }
 
     setError('');
+    try {
+      sessionStorage.setItem('chai_khata_awaiting_pay', '1');
+    } catch {
+      // Ignore storage errors
+    }
+    setShowPayConfirm(true);
     const payeeName = data?.adminName || 'Prince';
     const note = `Chai Khata (${data?.member?.name || 'Member'})`;
     const upiUrl = `upi://pay?pa=${encodeURIComponent(adminUpiId)}&pn=${encodeURIComponent(
       payeeName
     )}&am=${amount}&cu=INR&tn=${encodeURIComponent(note)}`;
     window.location.href = upiUrl;
+  };
+
+  const dismissPayPrompt = () => {
+    try {
+      sessionStorage.removeItem('chai_khata_awaiting_pay');
+    } catch {
+      // Ignore
+    }
+    setShowPayConfirm(false);
+    setUpiRef('');
+  };
+
+  const handleConfirmIPaid = async (e) => {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    setClaimingPay(true);
+    try {
+      const res = await apiRequest('/member/payment-claim', {
+        method: 'POST',
+        body: JSON.stringify({ upi_ref: upiRef.trim() }),
+      });
+      dismissPayPrompt();
+      setFeedback(res.message);
+      await loadDashboard(true);
+    } catch (err) {
+      setError(err.message || 'Failed to submit payment confirmation');
+    } finally {
+      setClaimingPay(false);
+    }
   };
 
   if (loading) {
@@ -237,7 +283,50 @@ export function MemberDashboard() {
             </div>
           </div>
         </div>
+
+        {data?.pendingSettlementClaim && (
+          <div className="mt-3.5 pt-3 border-t border-[#E4EAF2] flex flex-wrap items-center justify-between gap-2">
+            <Badge tone="warning">
+              Payment Pending Confirmation · ₹{data.pendingSettlementClaim.amount}
+            </Badge>
+            <span className="text-xs text-[#748197]">
+              Waiting for {data?.adminName || 'Admin'} to verify &amp; reset your balance to ₹0
+            </span>
+          </div>
+        )}
       </Card>
+
+      {showPayConfirm &&
+        (data?.summary?.currentOutstanding ?? 0) > 0 &&
+        !data?.pendingSettlementClaim && (
+          <Card
+            elevated
+            title="Payment completed in Google Pay?"
+            subtitle={`Confirm your ₹${data?.summary?.currentOutstanding} payment so ${
+              data?.adminName || 'Admin'
+            } can verify and reset your balance to ₹0`}
+          >
+            <form onSubmit={handleConfirmIPaid} className="space-y-3">
+              <input
+                type="text"
+                value={upiRef}
+                onChange={(e) => setUpiRef(e.target.value)}
+                placeholder="Optional: UPI Ref / Note"
+                maxLength={80}
+                className="lg-input w-full px-3.5 py-2 rounded-xl text-sm"
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" loading={claimingPay}>
+                  <Check className="w-4 h-4" />
+                  Yes, I Paid ₹{data?.summary?.currentOutstanding}
+                </Button>
+                <Button type="button" variant="secondary" onClick={dismissPayPrompt}>
+                  Not Yet
+                </Button>
+              </div>
+            </form>
+          </Card>
+        )}
 
       {error && <Alert type="error">{error}</Alert>}
       {feedback && <Alert type="success">{feedback}</Alert>}

@@ -120,8 +120,16 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
         ? req.query.endDate
         : null;
 
-    const [expTotalsRow, paidRow, skRow, familyRow, members, memberAggRows, recentPayments] =
-      await Promise.all([
+    const [
+      expTotalsRow,
+      paidRow,
+      skRow,
+      familyRow,
+      members,
+      memberAggRows,
+      recentPayments,
+      pendingSettlementClaims,
+    ] = await Promise.all([
         db.get(
           `SELECT
              COALESCE(SUM(CASE WHEN expense_date = ? THEN amount ELSE 0 END), 0) AS today_total,
@@ -166,6 +174,15 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
            WHERE p.family_id = ?
            ORDER BY p.payment_date DESC, p.id DESC
            LIMIT 100`,
+          [familyId]
+        ),
+        db.query(
+          `SELECT sc.id, sc.member_id, sc.amount, sc.upi_ref, sc.status, sc.created_at,
+                  m.name AS member_name, m.username AS member_username
+           FROM settlement_claims sc
+           JOIN members m ON m.id = sc.member_id
+           WHERE sc.family_id = ? AND sc.status = 'pending'
+           ORDER BY sc.id DESC`,
           [familyId]
         ),
       ]);
@@ -265,6 +282,7 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
         pendingAmount,
       },
       payments: recentPayments,
+      pendingSettlementClaims,
       memberSummaries,
       expenses,
       monthlyReport,
@@ -542,6 +560,14 @@ router.post('/admin/members/:id/settle', requireRole('admin'), async (req, res, 
       ]);
       await tx.run('UPDATE members SET opening_balance = 0 WHERE id = ?', [targetMemberId]);
 
+      const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
+      await tx.run(
+        `UPDATE settlement_claims
+         SET status = 'confirmed', reviewed_by = ?, reviewed_at = ${nowExpr}
+         WHERE family_id = ? AND member_id = ? AND status = 'pending'`,
+        [req.user.id, familyId, targetMemberId]
+      );
+
       await bumpFamilySyncVersion(tx, familyId);
 
       const responseBody = {
@@ -572,5 +598,143 @@ router.post('/admin/members/:id/settle', requireRole('admin'), async (req, res, 
     return next(err);
   }
 });
+
+/**
+ * POST /api/khata/admin/settlement-claims/:claimId/confirm
+ * Admin verifies a member's "Yes, I Paid" claim -> clears member history & resets balance to ₹0.
+ */
+router.post(
+  '/admin/settlement-claims/:claimId/confirm',
+  requireRole('admin'),
+  async (req, res, next) => {
+    try {
+      const familyId = req.user.familyId;
+      const claimId = Number(req.params.claimId);
+      if (!Number.isInteger(claimId) || claimId <= 0) {
+        return res.status(400).json({ error: 'Invalid claim ID' });
+      }
+
+      const result = await db.transaction(async (tx) => {
+        const claim = await tx.get(
+          `SELECT sc.*, m.name AS member_name, m.opening_balance
+           FROM settlement_claims sc
+           JOIN members m ON m.id = sc.member_id
+           WHERE sc.id = ? AND sc.family_id = ?`,
+          [claimId, familyId]
+        );
+        if (!claim) {
+          return { status: 404, body: { error: 'Payment claim not found' } };
+        }
+        if (claim.status !== 'pending') {
+          return { status: 400, body: { error: `Claim already ${claim.status}` } };
+        }
+
+        const expRow = await tx.get(
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ?',
+          [familyId, claim.member_id]
+        );
+        const memberExpensesTotal = Number(expRow?.total || 0);
+        const settledAmount = Number(claim.opening_balance || 0) + memberExpensesTotal;
+
+        if (memberExpensesTotal > 0) {
+          await tx.run(
+            'UPDATE shopkeeper_settings SET opening_balance = opening_balance + ? WHERE family_id = ?',
+            [memberExpensesTotal, familyId]
+          );
+        }
+
+        await tx.run('DELETE FROM expenses WHERE family_id = ? AND member_id = ?', [
+          familyId,
+          claim.member_id,
+        ]);
+        await tx.run('DELETE FROM daily_orders WHERE family_id = ? AND member_id = ?', [
+          familyId,
+          claim.member_id,
+        ]);
+        await tx.run('UPDATE members SET opening_balance = 0 WHERE id = ?', [claim.member_id]);
+
+        const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
+        await tx.run(
+          `UPDATE settlement_claims
+           SET status = 'confirmed', reviewed_by = ?, reviewed_at = ${nowExpr}
+           WHERE family_id = ? AND member_id = ? AND status = 'pending'`,
+          [req.user.id, familyId, claim.member_id]
+        );
+
+        await bumpFamilySyncVersion(tx, familyId);
+
+        return {
+          status: 200,
+          body: {
+            message: `Verified ${claim.member_name}'s payment (₹${settledAmount}). Balance reset to ₹0.`,
+            memberId: claim.member_id,
+            settledAmount,
+          },
+        };
+      });
+
+      if (result.status === 200) {
+        triggerBackgroundSync();
+      }
+      return res.status(result.status).json(result.body);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * POST /api/khata/admin/settlement-claims/:claimId/reject
+ * Admin rejects a member's payment claim without resetting their balance.
+ */
+router.post(
+  '/admin/settlement-claims/:claimId/reject',
+  requireRole('admin'),
+  async (req, res, next) => {
+    try {
+      const familyId = req.user.familyId;
+      const claimId = Number(req.params.claimId);
+      if (!Number.isInteger(claimId) || claimId <= 0) {
+        return res.status(400).json({ error: 'Invalid claim ID' });
+      }
+
+      const result = await db.transaction(async (tx) => {
+        const claim = await tx.get(
+          `SELECT sc.*, m.name AS member_name
+           FROM settlement_claims sc
+           JOIN members m ON m.id = sc.member_id
+           WHERE sc.id = ? AND sc.family_id = ?`,
+          [claimId, familyId]
+        );
+        if (!claim) {
+          return { status: 404, body: { error: 'Payment claim not found' } };
+        }
+        if (claim.status !== 'pending') {
+          return { status: 400, body: { error: `Claim already ${claim.status}` } };
+        }
+
+        const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
+        await tx.run(
+          `UPDATE settlement_claims
+           SET status = 'rejected', reviewed_by = ?, reviewed_at = ${nowExpr}
+           WHERE id = ?`,
+          [req.user.id, claimId]
+        );
+        await bumpFamilySyncVersion(tx, familyId);
+
+        return {
+          status: 200,
+          body: {
+            message: `Rejected ${claim.member_name}'s payment claim. Balance unchanged.`,
+          },
+        };
+      });
+
+      return res.status(result.status).json(result.body);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
 
 module.exports = router;
