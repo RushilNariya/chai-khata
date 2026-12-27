@@ -1,8 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, IndianRupee, RefreshCw, Smartphone, Users, Wallet, X } from 'lucide-react';
+import { Check, Edit3, IndianRupee, RefreshCw, Smartphone, Users, Wallet, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { getCurrentMonthIST, getTodayIST } from '../utils/date';
 import { Alert, Badge, Button, Card, Spinner } from '../components/ui/CommonUI';
+
+function formatISTDateTime(iso) {
+  if (!iso) return '';
+  try {
+    const normalized = String(iso).includes('T') ? iso : `${String(iso).replace(' ', 'T')}Z`;
+    const dt = new Date(normalized);
+    if (Number.isNaN(dt.getTime())) return String(iso);
+    return dt.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+  } catch {
+    return String(iso);
+  }
+}
 
 export function AdminFinancePage() {
   const [overview, setOverview] = useState(null);
@@ -14,10 +34,15 @@ export function AdminFinancePage() {
   const [payAmount, setPayAmount] = useState('');
   const [paying, setPaying] = useState(false);
   const [confirmShopkeeperPay, setConfirmShopkeeperPay] = useState(false);
+  const [longPressedPaymentId, setLongPressedPaymentId] = useState(null);
+  const [editingPayment, setEditingPayment] = useState(null);
+  const [editPaymentAmount, setEditPaymentAmount] = useState('');
+  const [savingPaymentEdit, setSavingPaymentEdit] = useState(false);
   const [confirmSettleId, setConfirmSettleId] = useState(null);
   const [settlingId, setSettlingId] = useState(null);
   const [claimActionId, setClaimActionId] = useState(null);
   const syncVersionRef = useRef(null);
+  const longPressTimerRef = useRef(null);
 
   const loadFinance = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -168,6 +193,54 @@ export function AdminFinancePage() {
       setError(err.message || `Failed to ${action} payment claim`);
     } finally {
       setClaimActionId(null);
+    }
+  };
+
+  const startLongPress = (paymentId) => {
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = setTimeout(() => {
+      setLongPressedPaymentId(paymentId);
+    }, 550);
+  };
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const openEditPayment = (payment) => {
+    setLongPressedPaymentId(null);
+    setEditingPayment(payment);
+    setEditPaymentAmount(String(payment.amount));
+    setError('');
+    setFeedback('');
+  };
+
+  const handleSavePaymentEdit = async (e) => {
+    e.preventDefault();
+    if (!editingPayment) return;
+    const nextAmt = Number(editPaymentAmount);
+    if (!Number.isInteger(nextAmt) || nextAmt <= 0) {
+      setError('Enter a valid positive whole rupee amount.');
+      return;
+    }
+    setError('');
+    setFeedback('');
+    setSavingPaymentEdit(true);
+    try {
+      const res = await apiRequest(`/khata/admin/payments/${editingPayment.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ amount: nextAmt }),
+      });
+      setEditingPayment(null);
+      setFeedback(res.message);
+      await loadFinance(true);
+    } catch (err) {
+      setError(err.message || 'Failed to update payment');
+    } finally {
+      setSavingPaymentEdit(false);
     }
   };
 
@@ -334,58 +407,160 @@ export function AdminFinancePage() {
         )}
 
         {/* Payment History */}
-        <Card elevated title="Shopkeeper Payment History" subtitle="When and how much you paid the shopkeeper">
+        <Card
+          elevated
+          title="Shopkeeper Payment History"
+          subtitle="When and how much you paid · Long-press a record to edit"
+        >
           {(paymentsData?.payments || []).length === 0 ? (
             <p className="text-sm text-[#748197] py-6">No payments recorded yet.</p>
           ) : (
             <>
               <div className="space-y-2 md:hidden max-h-72 overflow-y-auto">
-                {paymentsData.payments.map((p) => (
-                  <div
-                    key={p.id}
-                    className="p-3 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] flex items-center justify-between gap-2"
-                  >
-                    <div>
-                      <p className="font-mono text-xs font-semibold text-[#17263B]">
-                        {p.payment_date}
-                      </p>
-                      <p className="text-[11px] text-[#748197]">
-                        Paid by {p.recorded_by_name}
-                      </p>
+                {paymentsData.payments.map((p) => {
+                  const showEdit = longPressedPaymentId === p.id;
+                  return (
+                    <div
+                      key={p.id}
+                      onPointerDown={() => startLongPress(p.id)}
+                      onPointerUp={cancelLongPress}
+                      onPointerLeave={cancelLongPress}
+                      onPointerCancel={cancelLongPress}
+                      onContextMenu={(e) => e.preventDefault()}
+                      className="p-3 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] flex items-center justify-between gap-2 select-none"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs font-semibold text-[#17263B]">
+                          {p.payment_date}
+                        </p>
+                        <p className="text-[11px] text-[#748197]">
+                          Paid by {p.recorded_by_name}
+                        </p>
+                        {p.updated_at && (
+                          <p className="text-[10px] text-[#385B83] mt-0.5">
+                            Edited on {formatISTDateTime(p.updated_at)}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-bold text-sm text-[#269B70] tabular-nums">
+                          ₹{p.amount}
+                        </span>
+                        {showEdit && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => openEditPayment(p)}
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            Edit
+                          </Button>
+                        )}
+                      </div>
                     </div>
-                    <span className="font-bold text-sm text-[#269B70] tabular-nums">
-                      ₹{p.amount}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
               <div className="hidden md:block overflow-x-auto max-h-72">
-              <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-[#E4EAF2] text-[11px] text-[#385B83] uppercase tracking-wider">
-                    <th className="py-2 pr-3">Date</th>
-                    <th className="py-2 pr-3">Recorded By</th>
-                    <th className="py-2 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E4EAF2]">
-                  {paymentsData.payments.map((p) => (
-                    <tr key={p.id} className="hover:bg-[#F5F8FC]">
-                      <td className="py-2.5 pr-3 font-mono text-xs text-[#17263B]">
-                        {p.payment_date}
-                      </td>
-                      <td className="py-2.5 pr-3 text-[#748197]">{p.recorded_by_name}</td>
-                      <td className="py-2.5 text-right font-bold text-[#269B70] tabular-nums">
-                        ₹{p.amount}
-                      </td>
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-[#E4EAF2] text-[11px] text-[#385B83] uppercase tracking-wider">
+                      <th className="py-2 pr-3">Date</th>
+                      <th className="py-2 pr-3">Recorded By</th>
+                      <th className="py-2 text-right">Amount</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4EAF2]">
+                    {paymentsData.payments.map((p) => {
+                      const showEdit = longPressedPaymentId === p.id;
+                      return (
+                        <tr
+                          key={p.id}
+                          onPointerDown={() => startLongPress(p.id)}
+                          onPointerUp={cancelLongPress}
+                          onPointerLeave={cancelLongPress}
+                          onPointerCancel={cancelLongPress}
+                          onContextMenu={(e) => e.preventDefault()}
+                          className="hover:bg-[#F5F8FC] select-none cursor-pointer"
+                        >
+                          <td className="py-2.5 pr-3">
+                            <span className="font-mono text-xs text-[#17263B] block">
+                              {p.payment_date}
+                            </span>
+                            {p.updated_at && (
+                              <span className="text-[10px] text-[#385B83] block">
+                                Edited on {formatISTDateTime(p.updated_at)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 pr-3 text-[#748197]">{p.recorded_by_name}</td>
+                          <td className="py-2.5 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <span className="font-bold text-[#269B70] tabular-nums">
+                                ₹{p.amount}
+                              </span>
+                              {showEdit && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => openEditPayment(p)}
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                  Edit
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </>
           )}
         </Card>
+
+        {editingPayment && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#142B4A]/35 backdrop-blur-xs">
+            <div className="w-full max-w-xs">
+              <Card
+                className="lg-3d-card !border-[#DCE8F5]"
+                title="Edit Shopkeeper Payment"
+                subtitle={`Date: ${editingPayment.payment_date}`}
+              >
+                <form onSubmit={handleSavePaymentEdit} className="space-y-3.5">
+                  <div>
+                    <label className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-1.5">
+                      Paid Amount (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={editPaymentAmount}
+                      onChange={(e) => setEditPaymentAmount(e.target.value)}
+                      required
+                      className="lg-input w-full px-3.5 py-2.5 rounded-xl text-sm"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Button type="submit" loading={savingPaymentEdit}>
+                      Save
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={savingPaymentEdit}
+                      onClick={() => setEditingPayment(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </form>
+              </Card>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 2. Individual Member Balances */}

@@ -310,4 +310,25 @@ test('Hybrid Yes I Paid -> Admin Verify Paid resets member balance to 0 and pres
   assert.equal(adminOvAfter.data.pendingSettlementClaims.length, 0);
   assert.equal(adminOvAfter.data.shopkeeper.totalBill, 45);
   assert.equal(adminOvAfter.data.shopkeeper.pendingAmount, 15);
+
+  // Edit existing shopkeeper payment (₹30 -> ₹25) and verify updated_at + remaining balance
+  const paymentId = adminOvAfter.data.payments[0].id;
+  const overEdit = await request(
+    'PUT',
+    `/api/khata/admin/payments/${paymentId}`,
+    { amount: 999 },
+    tokens.prince
+  );
+  assert.equal(overEdit.status, 400);
+
+  const editPay = await request(
+    'PUT',
+    `/api/khata/admin/payments/${paymentId}`,
+    { amount: 25 },
+    tokens.prince
+  );
+  assert.equal(editPay.status, 200);
+  assert.equal(editPay.data.payment.amount, 25);
+  assert.ok(editPay.data.payment.updated_at);
+  assert.equal(editPay.data.shopkeeper.pendingAmount, 20);
 });

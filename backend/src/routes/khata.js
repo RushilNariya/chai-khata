@@ -453,6 +453,98 @@ router.post('/admin/payments', requireRole('admin'), async (req, res, next) => {
 });
 
 /**
+ * PUT /api/khata/admin/payments/:id
+ * Edit an existing shopkeeper payment amount and stamp updated_at.
+ */
+router.put('/admin/payments/:id', requireRole('admin'), async (req, res, next) => {
+  try {
+    const familyId = req.user.familyId;
+    const paymentId = Number(req.params.id);
+    const amount = Number(req.body?.amount);
+
+    if (!Number.isInteger(paymentId) || paymentId <= 0) {
+      return res.status(400).json({ error: 'Invalid payment ID' });
+    }
+    if (!Number.isInteger(amount) || amount <= 0) {
+      return res.status(400).json({ error: 'Payment amount must be a positive whole rupee amount' });
+    }
+
+    const result = await db.transaction(async (tx) => {
+      const existing = await tx.get(
+        'SELECT * FROM shopkeeper_payments WHERE id = ? AND family_id = ?',
+        [paymentId, familyId]
+      );
+      if (!existing) {
+        return { status: 404, body: { error: 'Payment record not found' } };
+      }
+
+      const [skRow, billRow, otherPaidRow] = await Promise.all([
+        tx.get('SELECT opening_balance FROM shopkeeper_settings WHERE family_id = ? LIMIT 1', [
+          familyId,
+        ]),
+        tx.get('SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ?', [
+          familyId,
+        ]),
+        tx.get(
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments WHERE family_id = ? AND id != ?',
+          [familyId, paymentId]
+        ),
+      ]);
+
+      const totalBill = Number(skRow?.opening_balance || 0) + Number(billRow?.total || 0);
+      const otherPaid = Number(otherPaidRow?.total || 0);
+      const maxAllowed = totalBill - otherPaid;
+
+      if (amount > maxAllowed) {
+        return {
+          status: 400,
+          body: {
+            error: `Updated amount (₹${amount}) exceeds total remaining allowance (₹${Math.max(0, maxAllowed)})`,
+          },
+        };
+      }
+
+      const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
+      await tx.run(
+        `UPDATE shopkeeper_payments SET amount = ?, updated_at = ${nowExpr} WHERE id = ?`,
+        [amount, paymentId]
+      );
+
+      const updated = await tx.get(
+        `SELECT p.*, m.name AS recorded_by_name
+         FROM shopkeeper_payments p
+         JOIN members m ON m.id = p.recorded_by
+         WHERE p.id = ?`,
+        [paymentId]
+      );
+
+      await bumpFamilySyncVersion(tx, familyId);
+
+      const totalPaid = otherPaid + amount;
+      return {
+        status: 200,
+        body: {
+          message: `Updated payment to ₹${amount}`,
+          payment: updated,
+          shopkeeper: {
+            totalBill,
+            totalPaid,
+            pendingAmount: totalBill - totalPaid,
+          },
+        },
+      };
+    });
+
+    if (result.status === 200) {
+      triggerBackgroundSync();
+    }
+    return res.status(result.status).json(result.body);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
  * PUT /api/khata/admin/upi
  * Save Admin UPI ID for member Google Pay / UPI settlements (requires Admin PIN)
  */

@@ -167,6 +167,21 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    id: '006_shopkeeper_payment_edited_at',
+    up: async () => {
+      if (db.type === 'postgres') {
+        await db.exec(`
+          ALTER TABLE shopkeeper_payments ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+        `);
+      } else {
+        const cols = await db.query('PRAGMA table_info(shopkeeper_payments)');
+        if (!cols.some((c) => c.name === 'updated_at')) {
+          await db.exec('ALTER TABLE shopkeeper_payments ADD COLUMN updated_at TEXT;');
+        }
+      }
+    },
+  },
 ];
 
 async function runMigrations() {
