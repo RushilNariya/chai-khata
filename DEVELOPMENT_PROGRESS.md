@@ -234,3 +234,17 @@
 
 ### Verification Results
 - `cd backend && npm test`: **23/23 tests passed** (Epics 1–4: 17 tests + Epic 6 Scenarios A–H: 6 tests).
+
+---
+
+## Production Architecture Optimization & Cloud Migration (v2.0.0)
+
+### Summary of Changes
+- **Production PostgreSQL Enforcement:** `backend/src/config/env.js` now fails fast if `DATABASE_URL` or a strong `JWT_SECRET` is missing in production/serverless (disabled silent `/tmp` SQLite fallback).
+- **Migrations & SQLite→PostgreSQL Utility:** Added `schema_migrations` (`backend/src/db/migrations.js`), `backend/src/db/migrateSqliteToPostgres.js`, `MIGRATION.md`, and `CHANGELOG.md`.
+- **Family-Level Isolation:** Added `families` & `family_members` tables and `family_id` scoping across all queries and mutations.
+- **Security & Idempotency:** Added login rate limiting (`429` after 15 failed attempts/15 min), `Idempotency-Key` deduplication on orders & payments, and AES-256-GCM encrypted JSON backup export/restore.
+- **Incremental Cloud Sync & React Optimization:** Added `GET /api/sync/version`, switched polling to check `/api/sync/version` first, added `React.lazy` route code-splitting, `useMemo`, and history pagination.
+
+### Verification Results
+- `cd backend && npm test`: **33/33 test suites passed** (0 failed, 0 skipped).

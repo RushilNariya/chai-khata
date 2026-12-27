@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clock,
   Edit3,
@@ -29,12 +29,17 @@ export function MemberDashboard() {
   const [wafersQty, setWafersQty] = useState(0);
   const [editingOrderId, setEditingOrderId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [historyLimit, setHistoryLimit] = useState(10);
+  const syncVersionRef = useRef(null);
 
   const loadDashboard = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
       const res = await apiRequest('/member/dashboard');
       setData(res);
+      if (res.syncVersion !== undefined) {
+        syncVersionRef.current = res.syncVersion;
+      }
       setError('');
     } catch (err) {
       if (!silent) setError(err.message || 'Failed to load dashboard');
@@ -43,13 +48,24 @@ export function MemberDashboard() {
     }
   }, []);
 
+  const checkSyncAndRefresh = useCallback(async () => {
+    try {
+      const sync = await apiRequest('/sync/version');
+      if (sync.syncVersion !== syncVersionRef.current) {
+        await loadDashboard(true);
+      }
+    } catch {
+      // Ignore transient network errors during background sync check
+    }
+  }, [loadDashboard]);
+
   useEffect(() => {
     loadDashboard(false);
     const onVisible = () => {
-      if (!document.hidden) loadDashboard(true);
+      if (!document.hidden) checkSyncAndRefresh();
     };
     const interval = setInterval(() => {
-      if (!document.hidden) loadDashboard(true);
+      if (!document.hidden) checkSyncAndRefresh();
     }, 5000);
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
@@ -58,12 +74,19 @@ export function MemberDashboard() {
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [loadDashboard]);
+  }, [loadDashboard, checkSyncAndRefresh]);
 
   const calculatedTotal = teaPrice + gathiyaQty * 5 + wafersQty * 5;
   const todayOrders = data?.summary?.todayOrders || [];
-  const pendingOrders = todayOrders.filter((o) => o.status === 'pending');
+  const pendingOrders = useMemo(
+    () => todayOrders.filter((o) => o.status === 'pending'),
+    [todayOrders]
+  );
   const orderHistory = data?.orderHistory || [];
+  const visibleHistory = useMemo(
+    () => orderHistory.slice(0, historyLimit),
+    [orderHistory, historyLimit]
+  );
 
   const startEditing = (ord) => {
     if (ord.status !== 'pending') return;
@@ -106,8 +129,13 @@ export function MemberDashboard() {
         setFeedback(`Updated Order #${String(res.order.id).padStart(3, '0')}`);
         resetForm();
       } else {
+        const idempotencyKey =
+          typeof crypto !== 'undefined' && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random()}`;
         const res = await apiRequest('/orders', {
           method: 'POST',
+          headers: { 'Idempotency-Key': idempotencyKey },
           body: JSON.stringify({
             tea_price: teaPrice,
             gathiya_qty: gathiyaQty,
@@ -359,7 +387,7 @@ export function MemberDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#FFFFFF10]">
-                {orderHistory.map((ord) => {
+                {visibleHistory.map((ord) => {
                   const tone =
                     ord.status === 'accepted'
                       ? 'success'
@@ -390,6 +418,17 @@ export function MemberDashboard() {
                 })}
               </tbody>
             </table>
+            {orderHistory.length > historyLimit && (
+              <div className="pt-3 text-center">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setHistoryLimit((n) => n + 10)}
+                >
+                  Show More ({orderHistory.length - historyLimit} remaining)
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </Card>

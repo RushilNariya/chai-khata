@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, CheckCheck, Coffee, RefreshCw, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { getTodayIST } from '../utils/date';
@@ -24,6 +24,7 @@ export function AdminDashboard() {
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
+  const syncVersionRef = useRef(null);
 
   const loadAll = useCallback(
     async (silent = false) => {
@@ -33,6 +34,9 @@ export function AdminDashboard() {
           `/admin/orders?date=${encodeURIComponent(selectedDate)}`
         );
         setOrdersData(ord);
+        if (ord.syncVersion !== undefined) {
+          syncVersionRef.current = ord.syncVersion;
+        }
         setError('');
       } catch (err) {
         if (!silent) setError(err.message || 'Failed to load admin dashboard');
@@ -43,13 +47,24 @@ export function AdminDashboard() {
     [selectedDate]
   );
 
+  const checkSyncAndRefresh = useCallback(async () => {
+    try {
+      const sync = await apiRequest('/sync/version');
+      if (sync.syncVersion !== syncVersionRef.current) {
+        await loadAll(true);
+      }
+    } catch {
+      // Ignore transient network errors during background sync check
+    }
+  }, [loadAll]);
+
   useEffect(() => {
     loadAll(false);
     const onVisible = () => {
-      if (!document.hidden) loadAll(true);
+      if (!document.hidden) checkSyncAndRefresh();
     };
     const interval = setInterval(() => {
-      if (!document.hidden) loadAll(true);
+      if (!document.hidden) checkSyncAndRefresh();
     }, 5000);
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
@@ -58,7 +73,7 @@ export function AdminDashboard() {
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [loadAll]);
+  }, [loadAll, checkSyncAndRefresh]);
 
   const handleOrderAction = async (orderId, action) => {
     setError('');
@@ -131,14 +146,23 @@ export function AdminDashboard() {
     }
   };
 
+  const orders = ordersData?.orders || [];
+  const pendingOrders = useMemo(
+    () => orders.filter((o) => o.status === 'pending'),
+    [orders]
+  );
+  const acceptedOrders = useMemo(
+    () => orders.filter((o) => o.status === 'accepted'),
+    [orders]
+  );
+  const gt = useMemo(
+    () => ordersData?.summary?.accepted || computeAcceptedSummary(orders),
+    [ordersData?.summary?.accepted, orders]
+  );
+
   if (loading) {
     return <Spinner label="Loading Admin Orders..." />;
   }
-
-  const orders = ordersData?.orders || [];
-  const pendingOrders = orders.filter((o) => o.status === 'pending');
-  const acceptedOrders = orders.filter((o) => o.status === 'accepted');
-  const gt = ordersData?.summary?.accepted || computeAcceptedSummary(orders);
 
   return (
     <div className="space-y-6">

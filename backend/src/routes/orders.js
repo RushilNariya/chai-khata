@@ -2,6 +2,12 @@ const express = require('express');
 const db = require('../db');
 const { authenticateJWT } = require('../middleware/auth');
 const { getTodayDate, validateOrderInput } = require('../utils/orders');
+const { bumpFamilySyncVersion } = require('../utils/syncVersion');
+const {
+  extractIdempotencyKey,
+  getIdempotentResponse,
+  saveIdempotentResponse,
+} = require('../utils/idempotency');
 
 const router = express.Router();
 
@@ -14,20 +20,21 @@ router.use(authenticateJWT);
 router.get('/today', async (req, res, next) => {
   try {
     const orderDate = getTodayDate();
+    const familyId = req.user.familyId;
     const [orders, dayRow] = await Promise.all([
       db.query(
-        'SELECT * FROM daily_orders WHERE member_id = ? AND order_date = ? ORDER BY id DESC',
-        [req.user.id, orderDate]
+        'SELECT * FROM daily_orders WHERE family_id = ? AND member_id = ? AND order_date = ? ORDER BY id DESC',
+        [familyId, req.user.id, orderDate]
       ),
-      db.get('SELECT status, closed_at FROM daily_accounts WHERE account_date = ?', [
-        orderDate,
-      ]),
+      db.get(
+        'SELECT status, closed_at FROM daily_accounts WHERE family_id = ? AND account_date = ?',
+        [familyId, orderDate]
+      ),
     ]);
     res.json({
       orderDate,
       dayStatus: dayRow?.status || 'open',
       orders,
-      // Backward-compatible latest order reference
       order: orders[0] || null,
     });
   } catch (err) {
@@ -37,19 +44,21 @@ router.get('/today', async (req, res, next) => {
 
 /**
  * GET /api/orders/history
- * Get the authenticated member's recent orders list (pending, accepted, rejected).
+ * Get the authenticated member's recent orders list (paginated).
  */
 router.get('/history', async (req, res, next) => {
   try {
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 40));
+    const offset = Math.max(0, Number(req.query.offset) || 0);
     const orders = await db.query(
-      `SELECT id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status, reviewed_at, created_at
+      `SELECT id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status, reviewed_at, created_at, updated_at
        FROM daily_orders
-       WHERE member_id = ?
+       WHERE family_id = ? AND member_id = ?
        ORDER BY order_date DESC, id DESC
-       LIMIT 40`,
-      [req.user.id]
+       LIMIT ? OFFSET ?`,
+      [req.user.familyId, req.user.id, limit, offset]
     );
-    res.json({ orders });
+    res.json({ orders, limit, offset });
   } catch (err) {
     next(err);
   }
@@ -57,7 +66,7 @@ router.get('/history', async (req, res, next) => {
 
 /**
  * POST /api/orders
- * Submit a new order for today (multiple orders per member per day are allowed).
+ * Submit a new order for today (supports idempotency key to prevent duplicate submissions).
  */
 router.post('/', async (req, res, next) => {
   try {
@@ -66,38 +75,75 @@ router.post('/', async (req, res, next) => {
       return res.status(400).json({ error: validated.error });
     }
 
+    const familyId = req.user.familyId;
     const orderDate = getTodayDate();
-    const dayRow = await db.get(
-      'SELECT status FROM daily_accounts WHERE account_date = ?',
-      [orderDate]
-    );
-    if (dayRow?.status === 'closed') {
-      return res.status(409).json({
-        error: "Today's account is already closed. Ask Admin to reopen it before placing new orders.",
-      });
-    }
+    const idempotencyKey = extractIdempotencyKey(req);
 
-    const info = await db.run(
-      `INSERT INTO daily_orders (member_id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
-      [
-        req.user.id,
-        orderDate,
-        validated.teaPrice,
-        validated.gathiyaQty,
-        validated.wafersQty,
-        validated.totalAmount,
-      ]
-    );
+    const result = await db.transaction(async (tx) => {
+      if (idempotencyKey) {
+        const cached = await getIdempotentResponse(tx, {
+          familyId,
+          memberId: req.user.id,
+          endpoint: 'POST /api/orders',
+          key: idempotencyKey,
+        });
+        if (cached) return cached;
+      }
 
-    const created = await db.get('SELECT * FROM daily_orders WHERE id = ?', [
-      info.lastInsertRowid,
-    ]);
+      const dayRow = await tx.get(
+        'SELECT status FROM daily_accounts WHERE family_id = ? AND account_date = ?',
+        [familyId, orderDate]
+      );
+      if (dayRow?.status === 'closed') {
+        return {
+          status: 409,
+          body: {
+            error:
+              "Today's account is already closed. Ask Admin to reopen it before placing new orders.",
+          },
+        };
+      }
 
-    return res.status(201).json({
-      message: 'Order submitted',
-      order: created,
+      const info = await tx.run(
+        `INSERT INTO daily_orders (family_id, member_id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
+        [
+          familyId,
+          req.user.id,
+          orderDate,
+          validated.teaPrice,
+          validated.gathiyaQty,
+          validated.wafersQty,
+          validated.totalAmount,
+        ]
+      );
+
+      const created = await tx.get('SELECT * FROM daily_orders WHERE id = ?', [
+        info.lastInsertRowid,
+      ]);
+
+      await bumpFamilySyncVersion(tx, familyId);
+
+      const responseBody = {
+        message: 'Order submitted',
+        order: created,
+      };
+
+      if (idempotencyKey) {
+        await saveIdempotentResponse(tx, {
+          familyId,
+          memberId: req.user.id,
+          endpoint: 'POST /api/orders',
+          key: idempotencyKey,
+          status: 201,
+          body: responseBody,
+        });
+      }
+
+      return { status: 201, body: responseBody };
     });
+
+    return res.status(result.status).json(result.body);
   } catch (err) {
     return next(err);
   }
@@ -105,7 +151,7 @@ router.post('/', async (req, res, next) => {
 
 /**
  * PUT /api/orders/:id
- * Edit a Pending order owned by the authenticated member.
+ * Edit a Pending order owned by the authenticated member within their family.
  */
 router.put('/:id', async (req, res, next) => {
   try {
@@ -114,10 +160,17 @@ router.put('/:id', async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid order ID' });
     }
 
-    const existing = await db.get('SELECT * FROM daily_orders WHERE id = ?', [
-      orderId,
-    ]);
+    const familyId = req.user.familyId;
+    const existing = await db.get(
+      'SELECT * FROM daily_orders WHERE id = ? AND family_id = ?',
+      [orderId, familyId]
+    );
     if (!existing) {
+      // Distinguish cross-family / other-member access vs missing
+      const anyOrder = await db.get('SELECT id, member_id, family_id FROM daily_orders WHERE id = ?', [orderId]);
+      if (anyOrder) {
+        return res.status(403).json({ error: 'You can only edit your own orders' });
+      }
       return res.status(404).json({ error: 'Order not found' });
     }
     if (existing.member_id !== req.user.id) {
@@ -130,8 +183,8 @@ router.put('/:id', async (req, res, next) => {
     }
 
     const dayRow = await db.get(
-      'SELECT status FROM daily_accounts WHERE account_date = ?',
-      [existing.order_date]
+      'SELECT status FROM daily_accounts WHERE family_id = ? AND account_date = ?',
+      [familyId, existing.order_date]
     );
     if (dayRow?.status === 'closed') {
       return res.status(409).json({
@@ -145,29 +198,32 @@ router.put('/:id', async (req, res, next) => {
     }
 
     const nowExpr = db.type === 'postgres' ? 'NOW()' : "datetime('now')";
-    const result = await db.run(
-      `UPDATE daily_orders
-       SET tea_price = ?, gathiya_qty = ?, wafers_qty = ?, total_amount = ?, updated_at = ${nowExpr}
-       WHERE id = ? AND member_id = ? AND status = 'pending'`,
-      [
-        validated.teaPrice,
-        validated.gathiyaQty,
-        validated.wafersQty,
-        validated.totalAmount,
-        orderId,
-        req.user.id,
-      ]
-    );
+    const updated = await db.transaction(async (tx) => {
+      const result = await tx.run(
+        `UPDATE daily_orders
+         SET tea_price = ?, gathiya_qty = ?, wafers_qty = ?, total_amount = ?, updated_at = ${nowExpr}
+         WHERE id = ? AND family_id = ? AND member_id = ? AND status = 'pending'`,
+        [
+          validated.teaPrice,
+          validated.gathiyaQty,
+          validated.wafersQty,
+          validated.totalAmount,
+          orderId,
+          familyId,
+          req.user.id,
+        ]
+      );
+      if (result.changes === 0) return null;
+      await bumpFamilySyncVersion(tx, familyId);
+      return tx.get('SELECT * FROM daily_orders WHERE id = ?', [orderId]);
+    });
 
-    if (result.changes === 0) {
+    if (!updated) {
       return res.status(409).json({
         error: 'Order could not be updated because it is no longer pending.',
       });
     }
 
-    const updated = await db.get('SELECT * FROM daily_orders WHERE id = ?', [
-      orderId,
-    ]);
     return res.json({
       message: 'Pending order updated',
       order: updated,
@@ -179,7 +235,7 @@ router.put('/:id', async (req, res, next) => {
 
 /**
  * DELETE /api/orders/:id
- * Cancel (delete) a Pending order owned by the authenticated member.
+ * Cancel (delete) a Pending order owned by the authenticated member within their family.
  */
 router.delete('/:id', async (req, res, next) => {
   try {
@@ -188,10 +244,16 @@ router.delete('/:id', async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid order ID' });
     }
 
-    const existing = await db.get('SELECT * FROM daily_orders WHERE id = ?', [
-      orderId,
-    ]);
+    const familyId = req.user.familyId;
+    const existing = await db.get(
+      'SELECT * FROM daily_orders WHERE id = ? AND family_id = ?',
+      [orderId, familyId]
+    );
     if (!existing) {
+      const anyOrder = await db.get('SELECT id FROM daily_orders WHERE id = ?', [orderId]);
+      if (anyOrder) {
+        return res.status(403).json({ error: 'You can only cancel your own orders' });
+      }
       return res.status(404).json({ error: 'Order not found' });
     }
     if (existing.member_id !== req.user.id) {
@@ -204,8 +266,8 @@ router.delete('/:id', async (req, res, next) => {
     }
 
     const dayRow = await db.get(
-      'SELECT status FROM daily_accounts WHERE account_date = ?',
-      [existing.order_date]
+      'SELECT status FROM daily_accounts WHERE family_id = ? AND account_date = ?',
+      [familyId, existing.order_date]
     );
     if (dayRow?.status === 'closed') {
       return res.status(409).json({
@@ -213,12 +275,17 @@ router.delete('/:id', async (req, res, next) => {
       });
     }
 
-    const result = await db.run(
-      "DELETE FROM daily_orders WHERE id = ? AND member_id = ? AND status = 'pending'",
-      [orderId, req.user.id]
-    );
+    const deleted = await db.transaction(async (tx) => {
+      const result = await tx.run(
+        "DELETE FROM daily_orders WHERE id = ? AND family_id = ? AND member_id = ? AND status = 'pending'",
+        [orderId, familyId, req.user.id]
+      );
+      if (result.changes === 0) return false;
+      await bumpFamilySyncVersion(tx, familyId);
+      return true;
+    });
 
-    if (result.changes === 0) {
+    if (!deleted) {
       return res.status(409).json({
         error: 'Order could not be cancelled because it is no longer pending.',
       });

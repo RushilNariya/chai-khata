@@ -1,12 +1,9 @@
 const db = require('./index');
+const { runMigrations } = require('./migrations');
 
 /**
- * Initialize and migrate database schema for both SQLite and PostgreSQL.
- * Epic 6:
- * - Multiple orders per member per day (removes UNIQUE(member_id, order_date))
- * - Explicit opening_balance on members & shopkeeper_settings
- * - daily_accounts table for "CLOSE TODAY'S ACCOUNT"
- * - Performance indexes for order_date, member_id, status, expense_date
+ * Initialize base schema and run idempotent versioned migrations
+ * for both SQLite (local dev/tests) and PostgreSQL (production Neon).
  */
 async function initSchema() {
   if (db.type === 'postgres') {
@@ -23,10 +20,26 @@ async function initSchema() {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
-      ALTER TABLE members ADD COLUMN IF NOT EXISTS opening_balance INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE IF NOT EXISTS families (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        sync_version INTEGER NOT NULL DEFAULT 1,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS family_members (
+        id SERIAL PRIMARY KEY,
+        family_id INTEGER NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+        member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        role VARCHAR(20) NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'admin', 'member')),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (family_id, member_id)
+      );
 
       CREATE TABLE IF NOT EXISTS daily_orders (
         id SERIAL PRIMARY KEY,
+        family_id INTEGER NOT NULL DEFAULT 1,
         member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
         order_date TEXT NOT NULL,
         tea_price INTEGER NOT NULL CHECK (tea_price IN (0, 10, 15, 20)),
@@ -40,10 +53,9 @@ async function initSchema() {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
-      ALTER TABLE daily_orders DROP CONSTRAINT IF EXISTS daily_orders_member_id_order_date_key;
-
       CREATE TABLE IF NOT EXISTS expenses (
         id SERIAL PRIMARY KEY,
+        family_id INTEGER NOT NULL DEFAULT 1,
         order_id INTEGER NOT NULL UNIQUE REFERENCES daily_orders(id) ON DELETE CASCADE,
         member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
         expense_date TEXT NOT NULL,
@@ -56,6 +68,7 @@ async function initSchema() {
 
       CREATE TABLE IF NOT EXISTS shopkeeper_payments (
         id SERIAL PRIMARY KEY,
+        family_id INTEGER NOT NULL DEFAULT 1,
         payment_date TEXT NOT NULL,
         amount INTEGER NOT NULL CHECK (amount > 0),
         payment_mode VARCHAR(50) NOT NULL DEFAULT 'cash',
@@ -66,24 +79,30 @@ async function initSchema() {
 
       CREATE TABLE IF NOT EXISTS shopkeeper_settings (
         id INTEGER PRIMARY KEY,
+        family_id INTEGER NOT NULL DEFAULT 1,
         opening_balance INTEGER NOT NULL DEFAULT 0,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
-      INSERT INTO shopkeeper_settings (id, opening_balance) VALUES (1, 0) ON CONFLICT (id) DO NOTHING;
-
       CREATE TABLE IF NOT EXISTS daily_accounts (
         account_date TEXT PRIMARY KEY,
+        family_id INTEGER NOT NULL DEFAULT 1,
         status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
         closed_by INTEGER REFERENCES members(id),
         closed_at TIMESTAMPTZ
       );
 
-      CREATE INDEX IF NOT EXISTS idx_daily_orders_date_status ON daily_orders (order_date, status);
-      CREATE INDEX IF NOT EXISTS idx_daily_orders_member_date ON daily_orders (member_id, order_date);
-      CREATE INDEX IF NOT EXISTS idx_expenses_member_date ON expenses (member_id, expense_date);
-      CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses (expense_date);
-      CREATE INDEX IF NOT EXISTS idx_payments_date ON shopkeeper_payments (payment_date);
+      CREATE TABLE IF NOT EXISTS idempotency_keys (
+        id SERIAL PRIMARY KEY,
+        family_id INTEGER NOT NULL,
+        member_id INTEGER NOT NULL,
+        idempotency_key VARCHAR(128) NOT NULL,
+        endpoint VARCHAR(100) NOT NULL,
+        response_status INTEGER NOT NULL,
+        response_body TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (family_id, member_id, endpoint, idempotency_key)
+      );
     `);
   } else {
     await db.exec(`
@@ -98,16 +117,27 @@ async function initSchema() {
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
-    `);
 
-    const memberCols = await db.query('PRAGMA table_info(members)');
-    if (!memberCols.some((c) => c.name === 'opening_balance')) {
-      await db.exec('ALTER TABLE members ADD COLUMN opening_balance INTEGER NOT NULL DEFAULT 0;');
-    }
+      CREATE TABLE IF NOT EXISTS families (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        sync_version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
 
-    await db.exec(`
+      CREATE TABLE IF NOT EXISTS family_members (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        family_id INTEGER NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+        member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'admin', 'member')),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE (family_id, member_id)
+      );
+
       CREATE TABLE IF NOT EXISTS daily_orders (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        family_id INTEGER NOT NULL DEFAULT 1,
         member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
         order_date TEXT NOT NULL,
         tea_price INTEGER NOT NULL CHECK (tea_price IN (0, 10, 15, 20)),
@@ -120,42 +150,10 @@ async function initSchema() {
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
-    `);
 
-    // Migrate existing SQLite daily_orders table if it still has UNIQUE(member_id, order_date)
-    const tableRow = await db.get(
-      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'daily_orders'"
-    );
-    if (tableRow && /UNIQUE\s*\(\s*member_id\s*,\s*order_date\s*\)/i.test(tableRow.sql)) {
-      await db.exec(`
-        PRAGMA foreign_keys = OFF;
-        BEGIN TRANSACTION;
-        CREATE TABLE daily_orders_new (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
-          order_date TEXT NOT NULL,
-          tea_price INTEGER NOT NULL CHECK (tea_price IN (0, 10, 15, 20)),
-          gathiya_qty INTEGER NOT NULL DEFAULT 0 CHECK (gathiya_qty BETWEEN 0 AND 3),
-          wafers_qty INTEGER NOT NULL DEFAULT 0 CHECK (wafers_qty BETWEEN 0 AND 3),
-          total_amount INTEGER NOT NULL CHECK (total_amount > 0),
-          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
-          reviewed_by INTEGER REFERENCES members(id),
-          reviewed_at TEXT,
-          created_at TEXT NOT NULL DEFAULT (datetime('now')),
-          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-        );
-        INSERT INTO daily_orders_new (id, member_id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status, reviewed_by, reviewed_at, created_at, updated_at)
-        SELECT id, member_id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status, reviewed_by, reviewed_at, created_at, updated_at FROM daily_orders;
-        DROP TABLE daily_orders;
-        ALTER TABLE daily_orders_new RENAME TO daily_orders;
-        COMMIT;
-        PRAGMA foreign_keys = ON;
-      `);
-    }
-
-    await db.exec(`
       CREATE TABLE IF NOT EXISTS expenses (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        family_id INTEGER NOT NULL DEFAULT 1,
         order_id INTEGER NOT NULL UNIQUE REFERENCES daily_orders(id) ON DELETE CASCADE,
         member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
         expense_date TEXT NOT NULL,
@@ -168,6 +166,7 @@ async function initSchema() {
 
       CREATE TABLE IF NOT EXISTS shopkeeper_payments (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        family_id INTEGER NOT NULL DEFAULT 1,
         payment_date TEXT NOT NULL,
         amount INTEGER NOT NULL CHECK (amount > 0),
         payment_mode TEXT NOT NULL DEFAULT 'cash',
@@ -178,26 +177,34 @@ async function initSchema() {
 
       CREATE TABLE IF NOT EXISTS shopkeeper_settings (
         id INTEGER PRIMARY KEY,
+        family_id INTEGER NOT NULL DEFAULT 1,
         opening_balance INTEGER NOT NULL DEFAULT 0,
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
 
-      INSERT OR IGNORE INTO shopkeeper_settings (id, opening_balance) VALUES (1, 0);
-
       CREATE TABLE IF NOT EXISTS daily_accounts (
         account_date TEXT PRIMARY KEY,
+        family_id INTEGER NOT NULL DEFAULT 1,
         status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
         closed_by INTEGER REFERENCES members(id),
         closed_at TEXT
       );
 
-      CREATE INDEX IF NOT EXISTS idx_daily_orders_date_status ON daily_orders (order_date, status);
-      CREATE INDEX IF NOT EXISTS idx_daily_orders_member_date ON daily_orders (member_id, order_date);
-      CREATE INDEX IF NOT EXISTS idx_expenses_member_date ON expenses (member_id, expense_date);
-      CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses (expense_date);
-      CREATE INDEX IF NOT EXISTS idx_payments_date ON shopkeeper_payments (payment_date);
+      CREATE TABLE IF NOT EXISTS idempotency_keys (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        family_id INTEGER NOT NULL,
+        member_id INTEGER NOT NULL,
+        idempotency_key TEXT NOT NULL,
+        endpoint TEXT NOT NULL,
+        response_status INTEGER NOT NULL,
+        response_body TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE (family_id, member_id, endpoint, idempotency_key)
+      );
     `);
   }
+
+  await runMigrations();
 }
 
 module.exports = { initSchema };

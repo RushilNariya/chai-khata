@@ -9,6 +9,7 @@ const memberRoutes = require('./routes/member');
 const orderRoutes = require('./routes/orders');
 const khataRoutes = require('./routes/khata');
 const backupRoutes = require('./routes/backup');
+const syncRoutes = require('./routes/sync');
 
 function createApp() {
   const app = express();
@@ -47,6 +48,7 @@ function createApp() {
   app.use('/api/orders', orderRoutes);
   app.use('/api/khata', khataRoutes);
   app.use('/api/backup', backupRoutes);
+  app.use('/api/sync', syncRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'API endpoint not found' });

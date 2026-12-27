@@ -1,13 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppLayout } from './components/layout/AppLayout';
 import { Spinner } from './components/ui/CommonUI';
 import { LoginPage } from './pages/LoginPage';
-import { AdminDashboard } from './pages/AdminDashboard';
-import { AdminFinancePage } from './pages/AdminFinancePage';
 import { MemberDashboard } from './pages/MemberDashboard';
-import { ProfilePage } from './pages/ProfilePage';
+
+const AdminDashboard = lazy(() =>
+  import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const AdminFinancePage = lazy(() =>
+  import('./pages/AdminFinancePage').then((m) => ({ default: m.AdminFinancePage }))
+);
+const ProfilePage = lazy(() =>
+  import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage }))
+);
 
 function AppContent() {
   const { user, loading, isAdmin } = useAuth();
@@ -84,10 +91,12 @@ function AppContent() {
 
   return (
     <AppLayout activeTab={effectiveTab} onTabChange={handleTabChange}>
-      {effectiveTab === 'admin' && isAdmin && <AdminDashboard />}
-      {effectiveTab === 'finance' && isAdmin && <AdminFinancePage />}
-      {effectiveTab === 'member' && <MemberDashboard />}
-      {effectiveTab === 'profile' && <ProfilePage />}
+      <Suspense fallback={<Spinner label="Loading view..." />}>
+        {effectiveTab === 'admin' && isAdmin && <AdminDashboard />}
+        {effectiveTab === 'finance' && isAdmin && <AdminFinancePage />}
+        {effectiveTab === 'member' && <MemberDashboard />}
+        {effectiveTab === 'profile' && <ProfilePage />}
+      </Suspense>
     </AppLayout>
   );
 }

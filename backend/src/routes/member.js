@@ -9,41 +9,42 @@ router.use(authenticateJWT);
 
 /**
  * GET /api/member/dashboard
- * Fast, consolidated Member dashboard endpoint:
- * - Member opening_balance + new accepted expenses = currentOutstanding
- * - Today's orders list + day open/closed status
+ * Consolidated Member dashboard endpoint scoped by verified familyId.
  */
 router.get('/dashboard', async (req, res, next) => {
   try {
     const todayDate = getTodayDate();
     const monthPrefix = todayDate.slice(0, 7);
+    const familyId = req.user.familyId;
 
-    const [memberRow, todayOrders, allOrders, expSumRow, monthRow, dayRow] =
+    const [memberRow, familyRow, todayOrders, allOrders, expSumRow, monthRow, dayRow] =
       await Promise.all([
         db.get('SELECT opening_balance FROM members WHERE id = ?', [req.user.id]),
+        db.get('SELECT sync_version, updated_at FROM families WHERE id = ?', [familyId]),
         db.query(
-          'SELECT * FROM daily_orders WHERE member_id = ? AND order_date = ? ORDER BY id DESC',
-          [req.user.id, todayDate]
+          'SELECT * FROM daily_orders WHERE family_id = ? AND member_id = ? AND order_date = ? ORDER BY id DESC',
+          [familyId, req.user.id, todayDate]
         ),
         db.query(
-          `SELECT id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status, reviewed_at, created_at
+          `SELECT id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status, reviewed_at, created_at, updated_at
            FROM daily_orders
-           WHERE member_id = ?
+           WHERE family_id = ? AND member_id = ?
            ORDER BY order_date DESC, id DESC
            LIMIT 30`,
-          [req.user.id]
+          [familyId, req.user.id]
         ),
         db.get(
-          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ?',
-          [req.user.id]
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ?',
+          [familyId, req.user.id]
         ),
         db.get(
-          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ? AND expense_date LIKE ?',
-          [req.user.id, `${monthPrefix}%`]
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ? AND expense_date LIKE ?',
+          [familyId, req.user.id, `${monthPrefix}%`]
         ),
-        db.get('SELECT status FROM daily_accounts WHERE account_date = ?', [
-          todayDate,
-        ]),
+        db.get(
+          'SELECT status FROM daily_accounts WHERE family_id = ? AND account_date = ?',
+          [familyId, todayDate]
+        ),
       ]);
 
     const openingBalance = Number(memberRow?.opening_balance || 0);
@@ -55,6 +56,7 @@ router.get('/dashboard', async (req, res, next) => {
 
     res.json({
       member: req.user,
+      syncVersion: Number(familyRow?.sync_version || 1),
       system: {
         dbConnected: true,
       },

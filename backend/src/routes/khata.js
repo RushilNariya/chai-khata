@@ -2,6 +2,12 @@ const express = require('express');
 const db = require('../db');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getTodayDate } = require('../utils/orders');
+const { bumpFamilySyncVersion } = require('../utils/syncVersion');
+const {
+  extractIdempotencyKey,
+  getIdempotentResponse,
+  saveIdempotentResponse,
+} = require('../utils/idempotency');
 const { triggerBackgroundSync } = require('../services/googleSheets');
 
 const router = express.Router();
@@ -13,10 +19,10 @@ const MONTH_RE = /^\d{4}-\d{2}$/;
 
 /**
  * GET /api/khata/my
- * Member's own Khata dashboard: daily, monthly, all-time totals and date-wise history.
  */
 router.get('/my', async (req, res, next) => {
   try {
+    const familyId = req.user.familyId;
     const today = getTodayDate();
     const month =
       typeof req.query.month === 'string' && MONTH_RE.test(req.query.month)
@@ -34,16 +40,16 @@ router.get('/my', async (req, res, next) => {
     const [memberRow, todayRow, monthRow, allTimeRow] = await Promise.all([
       db.get('SELECT opening_balance FROM members WHERE id = ?', [req.user.id]),
       db.get(
-        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ? AND expense_date = ?',
-        [req.user.id, today]
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ? AND expense_date = ?',
+        [familyId, req.user.id, today]
       ),
       db.get(
-        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ? AND expense_date LIKE ?',
-        [req.user.id, `${month}%`]
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ? AND expense_date LIKE ?',
+        [familyId, req.user.id, `${month}%`]
       ),
       db.get(
-        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE member_id = ?',
-        [req.user.id]
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND member_id = ?',
+        [familyId, req.user.id]
       ),
     ]);
 
@@ -51,8 +57,8 @@ router.get('/my', async (req, res, next) => {
     const newAcceptedExpenses = Number(allTimeRow?.total || 0);
     const currentOutstanding = openingBalance + newAcceptedExpenses;
 
-    const conditions = ['member_id = ?'];
-    const params = [req.user.id];
+    const conditions = ['family_id = ?', 'member_id = ?'];
+    const params = [familyId, req.user.id];
 
     if (startDate && endDate) {
       conditions.push('expense_date >= ? AND expense_date <= ?');
@@ -66,7 +72,8 @@ router.get('/my', async (req, res, next) => {
       `SELECT id, order_id, expense_date, tea_price, gathiya_qty, wafers_qty, amount, created_at
        FROM expenses
        WHERE ${conditions.join(' AND ')}
-       ORDER BY expense_date DESC, id DESC`,
+       ORDER BY expense_date DESC, id DESC
+       LIMIT 100`,
       params
     );
 
@@ -90,10 +97,10 @@ router.get('/my', async (req, res, next) => {
 
 /**
  * GET /api/khata/admin/overview
- * Admin-only group Khata overview, member-wise breakdown, monthly report, and shopkeeper balance.
  */
 router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
   try {
+    const familyId = req.user.familyId;
     const today = getTodayDate();
     const month =
       typeof req.query.month === 'string' && MONTH_RE.test(req.query.month)
@@ -112,21 +119,34 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
         ? req.query.endDate
         : null;
 
-    const [todayRow, monthRow, allTimeRow, paidRow, skRow, members, memberAggRows] =
+    const [todayRow, monthRow, allTimeRow, paidRow, skRow, familyRow, members, memberAggRows] =
       await Promise.all([
         db.get(
-          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE expense_date = ?',
-          [today]
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND expense_date = ?',
+          [familyId, today]
         ),
         db.get(
-          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE expense_date LIKE ?',
-          [`${month}%`]
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND expense_date LIKE ?',
+          [familyId, `${month}%`]
         ),
-        db.get('SELECT COALESCE(SUM(amount), 0) AS total FROM expenses'),
-        db.get('SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments'),
-        db.get('SELECT opening_balance FROM shopkeeper_settings WHERE id = 1'),
+        db.get('SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ?', [
+          familyId,
+        ]),
+        db.get(
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments WHERE family_id = ?',
+          [familyId]
+        ),
+        db.get('SELECT opening_balance FROM shopkeeper_settings WHERE family_id = ? LIMIT 1', [
+          familyId,
+        ]),
+        db.get('SELECT sync_version FROM families WHERE id = ?', [familyId]),
         db.query(
-          'SELECT id, username, name, role, opening_balance FROM members ORDER BY id ASC'
+          `SELECT m.id, m.username, m.name, m.role, m.opening_balance
+           FROM members m
+           JOIN family_members fm ON fm.member_id = m.id
+           WHERE fm.family_id = ?
+           ORDER BY m.id ASC`,
+          [familyId]
         ),
         db.query(
           `SELECT
@@ -136,8 +156,9 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
              COALESCE(SUM(CASE WHEN expense_date LIKE ? THEN amount ELSE 0 END), 0) AS month_total,
              COALESCE(SUM(amount), 0) AS all_total
            FROM expenses
+           WHERE family_id = ?
            GROUP BY member_id`,
-          [today, `${month}%`]
+          [today, `${month}%`, familyId]
         ),
       ]);
 
@@ -167,9 +188,8 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
       };
     });
 
-    // Filtered expense history
-    const conditions = ['1=1'];
-    const params = [];
+    const conditions = ['e.family_id = ?'];
+    const params = [familyId];
     if (memberId) {
       conditions.push('e.member_id = ?');
       params.push(memberId);
@@ -182,20 +202,22 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
       params.push(`${month}%`);
     }
 
-    const expenses = await db.query(
-      `SELECT e.*, m.name AS member_name, m.username AS member_username
-       FROM expenses e
-       JOIN members m ON m.id = e.member_id
-       WHERE ${conditions.join(' AND ')}
-       ORDER BY e.expense_date DESC, e.id DESC`,
-      params
-    );
+    const [expenses, allExpenses] = await Promise.all([
+      db.query(
+        `SELECT e.*, m.name AS member_name, m.username AS member_username
+         FROM expenses e
+         JOIN members m ON m.id = e.member_id
+         WHERE ${conditions.join(' AND ')}
+         ORDER BY e.expense_date DESC, e.id DESC
+         LIMIT 100`,
+        params
+      ),
+      db.query(
+        'SELECT expense_date, tea_price, gathiya_qty, wafers_qty, amount FROM expenses WHERE family_id = ?',
+        [familyId]
+      ),
+    ]);
 
-    const allExpenses = await db.query(
-      'SELECT expense_date, tea_price, gathiya_qty, wafers_qty, amount FROM expenses'
-    );
-
-    // Monthly report aggregation
     const monthlyMap = new Map();
     for (const e of allExpenses) {
       const ym = String(e.expense_date).slice(0, 7);
@@ -222,6 +244,7 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
 
     res.json({
       month,
+      syncVersion: Number(familyRow?.sync_version || 1),
       groupTotals: {
         todayTotal: Number(todayRow?.total || 0),
         monthlyTotal: Number(monthRow?.total || 0),
@@ -243,19 +266,29 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
 
 /**
  * GET /api/khata/admin/payments
- * List shopkeeper payments and current balance.
  */
-router.get('/admin/payments', requireRole('admin'), async (_req, res, next) => {
+router.get('/admin/payments', requireRole('admin'), async (req, res, next) => {
   try {
+    const familyId = req.user.familyId;
     const [skRow, billRow, paidRow, payments] = await Promise.all([
-      db.get('SELECT opening_balance FROM shopkeeper_settings WHERE id = 1'),
-      db.get('SELECT COALESCE(SUM(amount), 0) AS total FROM expenses'),
-      db.get('SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments'),
+      db.get('SELECT opening_balance FROM shopkeeper_settings WHERE family_id = ? LIMIT 1', [
+        familyId,
+      ]),
+      db.get('SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ?', [
+        familyId,
+      ]),
+      db.get(
+        'SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments WHERE family_id = ?',
+        [familyId]
+      ),
       db.query(
         `SELECT p.*, m.name AS recorded_by_name
          FROM shopkeeper_payments p
          JOIN members m ON m.id = p.recorded_by
-         ORDER BY p.payment_date DESC, p.id DESC`
+         WHERE p.family_id = ?
+         ORDER BY p.payment_date DESC, p.id DESC
+         LIMIT 100`,
+        [familyId]
       ),
     ]);
 
@@ -277,10 +310,11 @@ router.get('/admin/payments', requireRole('admin'), async (_req, res, next) => {
 
 /**
  * POST /api/khata/admin/payments
- * Record a payment to the shopkeeper inside a transaction with balance validation.
+ * Record a shopkeeper payment inside a transaction with balance validation & idempotency.
  */
 router.post('/admin/payments', requireRole('admin'), async (req, res, next) => {
   try {
+    const familyId = req.user.familyId;
     const amount = Number(req.body?.amount);
     const paymentDate =
       typeof req.body?.payment_date === 'string' && DATE_RE.test(req.body.payment_date)
@@ -300,30 +334,54 @@ router.post('/admin/payments', requireRole('admin'), async (req, res, next) => {
       return res.status(400).json({ error: 'Payment mode must be cash, upi, bank, or other' });
     }
 
+    const idempotencyKey = extractIdempotencyKey(req);
+
     const result = await db.transaction(async (tx) => {
+      if (idempotencyKey) {
+        const cached = await getIdempotentResponse(tx, {
+          familyId,
+          memberId: req.user.id,
+          endpoint: 'POST /api/khata/admin/payments',
+          key: idempotencyKey,
+        });
+        if (cached) return cached;
+      }
+
       const [skRow, billRow, paidRow] = await Promise.all([
-        tx.get('SELECT opening_balance FROM shopkeeper_settings WHERE id = 1'),
-        tx.get('SELECT COALESCE(SUM(amount), 0) AS total FROM expenses'),
-        tx.get('SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments'),
+        tx.get('SELECT opening_balance FROM shopkeeper_settings WHERE family_id = ? LIMIT 1', [
+          familyId,
+        ]),
+        tx.get('SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ?', [
+          familyId,
+        ]),
+        tx.get(
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments WHERE family_id = ?',
+          [familyId]
+        ),
       ]);
       const totalBill = Number(skRow?.opening_balance || 0) + Number(billRow?.total || 0);
       const totalPaid = Number(paidRow?.total || 0);
       const pendingAmount = totalBill - totalPaid;
 
       if (pendingAmount <= 0) {
-        return { status: 400, error: 'No pending shopkeeper balance to pay' };
+        return {
+          status: 400,
+          body: { error: 'No pending shopkeeper balance to pay' },
+        };
       }
       if (amount > pendingAmount) {
         return {
           status: 400,
-          error: `Payment amount (₹${amount}) exceeds remaining pending balance (₹${pendingAmount})`,
+          body: {
+            error: `Payment amount (₹${amount}) exceeds remaining pending balance (₹${pendingAmount})`,
+          },
         };
       }
 
       const info = await tx.run(
-        `INSERT INTO shopkeeper_payments (payment_date, amount, payment_mode, note, recorded_by)
-         VALUES (?, ?, ?, ?, ?)`,
-        [paymentDate, amount, paymentMode, note || null, req.user.id]
+        `INSERT INTO shopkeeper_payments (family_id, payment_date, amount, payment_mode, note, recorded_by)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [familyId, paymentDate, amount, paymentMode, note || null, req.user.id]
       );
 
       const created = await tx.get(
@@ -331,8 +389,10 @@ router.post('/admin/payments', requireRole('admin'), async (req, res, next) => {
         [info.lastInsertRowid]
       );
 
-      return {
-        status: 201,
+      await bumpFamilySyncVersion(tx, familyId);
+
+      const responseBody = {
+        message: `Recorded payment of ₹${amount}`,
         payment: created,
         shopkeeper: {
           totalBill,
@@ -340,17 +400,25 @@ router.post('/admin/payments', requireRole('admin'), async (req, res, next) => {
           pendingAmount: pendingAmount - amount,
         },
       };
+
+      if (idempotencyKey) {
+        await saveIdempotentResponse(tx, {
+          familyId,
+          memberId: req.user.id,
+          endpoint: 'POST /api/khata/admin/payments',
+          key: idempotencyKey,
+          status: 201,
+          body: responseBody,
+        });
+      }
+
+      return { status: 201, body: responseBody };
     });
 
-    if (result.error) {
-      return res.status(result.status).json({ error: result.error });
+    if (result.status === 201) {
+      triggerBackgroundSync();
     }
-    triggerBackgroundSync();
-    return res.status(201).json({
-      message: `Recorded payment of ₹${amount}`,
-      payment: result.payment,
-      shopkeeper: result.shopkeeper,
-    });
+    return res.status(result.status).json(result.body);
   } catch (err) {
     return next(err);
   }

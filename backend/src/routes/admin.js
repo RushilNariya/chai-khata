@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { buildShopkeeperSummary, getTodayDate } = require('../utils/orders');
+const { bumpFamilySyncVersion } = require('../utils/syncVersion');
 const { getSyncStatus, syncToGoogleSheets, triggerBackgroundSync } = require('../services/googleSheets');
 
 const router = express.Router();
@@ -11,12 +12,18 @@ router.use(authenticateJWT, requireRole('admin'));
 
 /**
  * GET /api/admin/overview
- * Admin-only overview of all members and system foundation status.
+ * Admin-only overview of members within the Admin's family.
  */
-router.get('/overview', async (_req, res, next) => {
+router.get('/overview', async (req, res, next) => {
   try {
+    const familyId = req.user.familyId;
     const members = await db.query(
-      'SELECT id, username, name, role, is_active, created_at, updated_at FROM members ORDER BY id ASC'
+      `SELECT m.id, m.username, m.name, m.role, m.is_active, m.created_at, m.updated_at
+       FROM members m
+       JOIN family_members fm ON fm.member_id = m.id
+       WHERE fm.family_id = ?
+       ORDER BY m.id ASC`,
+      [familyId]
     );
     const dbHealthy = await db.healthCheck();
 
@@ -36,7 +43,7 @@ router.get('/overview', async (_req, res, next) => {
 
 /**
  * PUT /api/admin/members/:id/reset-pin
- * Admin-only operation to reset a member's PIN.
+ * Admin-only operation to reset a family member's PIN.
  */
 router.put('/members/:id/reset-pin', async (req, res, next) => {
   try {
@@ -50,11 +57,15 @@ router.put('/members/:id/reset-pin', async (req, res, next) => {
       return res.status(400).json({ error: 'New PIN must be 4 to 6 digits' });
     }
 
-    const target = await db.get('SELECT id, username, name FROM members WHERE id = ?', [
-      targetId,
-    ]);
+    const target = await db.get(
+      `SELECT m.id, m.username, m.name
+       FROM members m
+       JOIN family_members fm ON fm.member_id = m.id
+       WHERE m.id = ? AND fm.family_id = ?`,
+      [targetId, req.user.familyId]
+    );
     if (!target) {
-      return res.status(404).json({ error: 'Member not found' });
+      return res.status(404).json({ error: 'Member not found in your family' });
     }
 
     const newPinHash = await bcrypt.hash(newPin, 10);
@@ -74,32 +85,36 @@ router.put('/members/:id/reset-pin', async (req, res, next) => {
 
 /**
  * GET /api/admin/orders?date=YYYY-MM-DD
- * List all member requests for a date (defaults to today) + consolidated shopkeeper summary.
+ * List all family member requests for a date + cumulative summary + syncVersion.
  */
 router.get('/orders', async (req, res, next) => {
   try {
+    const familyId = req.user.familyId;
     const orderDate =
       typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
         ? req.query.date
         : getTodayDate();
 
-    const [orders, dayRow] = await Promise.all([
+    const [orders, dayRow, familyRow] = await Promise.all([
       db.query(
         `SELECT o.*, m.name AS member_name, m.username AS member_username, m.role AS member_role
          FROM daily_orders o
          JOIN members m ON m.id = o.member_id
-         WHERE o.order_date = ?
+         WHERE o.family_id = ? AND o.order_date = ?
          ORDER BY o.id ASC`,
-        [orderDate]
+        [familyId, orderDate]
       ),
-      db.get('SELECT status, closed_at FROM daily_accounts WHERE account_date = ?', [
-        orderDate,
-      ]),
+      db.get(
+        'SELECT status, closed_at FROM daily_accounts WHERE family_id = ? AND account_date = ?',
+        [familyId, orderDate]
+      ),
+      db.get('SELECT sync_version FROM families WHERE id = ?', [familyId]),
     ]);
 
     const summary = buildShopkeeperSummary(orders);
     res.json({
       orderDate,
+      syncVersion: Number(familyRow?.sync_version || 1),
       dayStatus: dayRow?.status || 'open',
       closedAt: dayRow?.closed_at || null,
       orders,
@@ -112,10 +127,10 @@ router.get('/orders', async (req, res, next) => {
 
 /**
  * POST /api/admin/day/close
- * Close today's (or specified date's) account while preserving all orders and balances.
  */
 router.post('/day/close', async (req, res, next) => {
   try {
+    const familyId = req.user.familyId;
     const rawDate = req.body?.date;
     const accountDate =
       typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
@@ -123,25 +138,28 @@ router.post('/day/close', async (req, res, next) => {
         : getTodayDate();
 
     const existing = await db.get(
-      'SELECT status FROM daily_accounts WHERE account_date = ?',
-      [accountDate]
+      'SELECT status FROM daily_accounts WHERE family_id = ? AND account_date = ?',
+      [familyId, accountDate]
     );
     if (existing?.status === 'closed') {
       return res.status(409).json({ error: `Account for ${accountDate} is already closed.` });
     }
 
     const nowExpr = db.type === 'postgres' ? 'NOW()' : "datetime('now')";
-    if (existing) {
-      await db.run(
-        `UPDATE daily_accounts SET status = 'closed', closed_by = ?, closed_at = ${nowExpr} WHERE account_date = ?`,
-        [req.user.id, accountDate]
-      );
-    } else {
-      await db.run(
-        `INSERT INTO daily_accounts (account_date, status, closed_by, closed_at) VALUES (?, 'closed', ?, ${nowExpr})`,
-        [accountDate, req.user.id]
-      );
-    }
+    await db.transaction(async (tx) => {
+      if (existing) {
+        await tx.run(
+          `UPDATE daily_accounts SET status = 'closed', closed_by = ?, closed_at = ${nowExpr} WHERE family_id = ? AND account_date = ?`,
+          [req.user.id, familyId, accountDate]
+        );
+      } else {
+        await tx.run(
+          `INSERT INTO daily_accounts (account_date, family_id, status, closed_by, closed_at) VALUES (?, ?, 'closed', ?, ${nowExpr})`,
+          [accountDate, familyId, req.user.id]
+        );
+      }
+      await bumpFamilySyncVersion(tx, familyId);
+    });
 
     return res.json({
       message: `Closed account for ${accountDate}. All orders and balances are preserved.`,
@@ -155,20 +173,23 @@ router.post('/day/close', async (req, res, next) => {
 
 /**
  * POST /api/admin/day/reopen
- * Authorized Admin reopening of a closed date.
  */
 router.post('/day/reopen', async (req, res, next) => {
   try {
+    const familyId = req.user.familyId;
     const rawDate = req.body?.date;
     const accountDate =
       typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
         ? rawDate
         : getTodayDate();
 
-    await db.run(
-      "UPDATE daily_accounts SET status = 'open', closed_by = NULL, closed_at = NULL WHERE account_date = ?",
-      [accountDate]
-    );
+    await db.transaction(async (tx) => {
+      await tx.run(
+        "UPDATE daily_accounts SET status = 'open', closed_by = NULL, closed_at = NULL WHERE family_id = ? AND account_date = ?",
+        [familyId, accountDate]
+      );
+      await bumpFamilySyncVersion(tx, familyId);
+    });
 
     return res.json({
       message: `Reopened account for ${accountDate}.`,
@@ -182,10 +203,10 @@ router.post('/day/reopen', async (req, res, next) => {
 
 /**
  * GET /api/admin/day/history
- * Efficient aggregated previous daily summaries from accepted orders.
  */
-router.get('/day/history', async (_req, res, next) => {
+router.get('/day/history', async (req, res, next) => {
   try {
+    const familyId = req.user.familyId;
     const rows = await db.query(
       `SELECT
          o.order_date,
@@ -198,11 +219,12 @@ router.get('/day/history', async (_req, res, next) => {
          COALESCE(SUM(o.total_amount), 0) AS total_amount,
          COALESCE(d.status, 'open') AS day_status
        FROM daily_orders o
-       LEFT JOIN daily_accounts d ON d.account_date = o.order_date
-       WHERE o.status = 'accepted'
+       LEFT JOIN daily_accounts d ON d.account_date = o.order_date AND d.family_id = o.family_id
+       WHERE o.family_id = ? AND o.status = 'accepted'
        GROUP BY o.order_date, d.status
        ORDER BY o.order_date DESC
-       LIMIT 30`
+       LIMIT 30`,
+      [familyId]
     );
 
     res.json({
@@ -225,7 +247,6 @@ router.get('/day/history', async (_req, res, next) => {
 
 /**
  * POST /api/admin/orders/:id/accept
- * Accept a single pending order and atomically record its expense without duplicates.
  */
 router.post('/orders/:id/accept', async (req, res, next) => {
   try {
@@ -234,10 +255,12 @@ router.post('/orders/:id/accept', async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid order ID' });
     }
 
+    const familyId = req.user.familyId;
     const result = await db.transaction(async (tx) => {
-      const existing = await tx.get('SELECT * FROM daily_orders WHERE id = ?', [
-        orderId,
-      ]);
+      const existing = await tx.get(
+        'SELECT * FROM daily_orders WHERE id = ? AND family_id = ?',
+        [orderId, familyId]
+      );
       if (!existing) {
         return { status: 404, error: 'Order not found' };
       }
@@ -249,8 +272,8 @@ router.post('/orders/:id/accept', async (req, res, next) => {
       }
 
       const dayRow = await tx.get(
-        'SELECT status FROM daily_accounts WHERE account_date = ?',
-        [existing.order_date]
+        'SELECT status FROM daily_accounts WHERE family_id = ? AND account_date = ?',
+        [familyId, existing.order_date]
       );
       if (dayRow?.status === 'closed') {
         return {
@@ -263,8 +286,8 @@ router.post('/orders/:id/accept', async (req, res, next) => {
       const updateInfo = await tx.run(
         `UPDATE daily_orders
          SET status = 'accepted', reviewed_by = ?, reviewed_at = ${nowExpr}, updated_at = ${nowExpr}
-         WHERE id = ? AND status = 'pending'`,
-        [req.user.id, orderId]
+         WHERE id = ? AND family_id = ? AND status = 'pending'`,
+        [req.user.id, orderId, familyId]
       );
 
       if (updateInfo.changes !== 1) {
@@ -275,9 +298,10 @@ router.post('/orders/:id/accept', async (req, res, next) => {
       }
 
       await tx.run(
-        `INSERT INTO expenses (order_id, member_id, expense_date, tea_price, gathiya_qty, wafers_qty, amount)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO expenses (family_id, order_id, member_id, expense_date, tea_price, gathiya_qty, wafers_qty, amount)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
+          familyId,
           existing.id,
           existing.member_id,
           existing.order_date,
@@ -288,6 +312,7 @@ router.post('/orders/:id/accept', async (req, res, next) => {
         ]
       );
 
+      await bumpFamilySyncVersion(tx, familyId);
       const updated = await tx.get('SELECT * FROM daily_orders WHERE id = ?', [
         orderId,
       ]);
@@ -309,7 +334,6 @@ router.post('/orders/:id/accept', async (req, res, next) => {
 
 /**
  * POST /api/admin/orders/:id/reject
- * Reject a single pending order and record rejection timestamp.
  */
 router.post('/orders/:id/reject', async (req, res, next) => {
   try {
@@ -318,48 +342,61 @@ router.post('/orders/:id/reject', async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid order ID' });
     }
 
-    const existing = await db.get('SELECT * FROM daily_orders WHERE id = ?', [
-      orderId,
-    ]);
-    if (!existing) {
-      return res.status(404).json({ error: 'Order not found' });
-    }
-    if (existing.status !== 'pending') {
-      return res.status(409).json({
-        error: `Order has already been ${existing.status}.`,
-      });
-    }
+    const familyId = req.user.familyId;
+    const result = await db.transaction(async (tx) => {
+      const existing = await tx.get(
+        'SELECT * FROM daily_orders WHERE id = ? AND family_id = ?',
+        [orderId, familyId]
+      );
+      if (!existing) {
+        return { status: 404, error: 'Order not found' };
+      }
+      if (existing.status !== 'pending') {
+        return {
+          status: 409,
+          error: `Order has already been ${existing.status}.`,
+        };
+      }
 
-    const dayRow = await db.get(
-      'SELECT status FROM daily_accounts WHERE account_date = ?',
-      [existing.order_date]
-    );
-    if (dayRow?.status === 'closed') {
-      return res.status(409).json({
-        error: `Account for ${existing.order_date} is closed. Reopen it before rejecting orders.`,
-      });
+      const dayRow = await tx.get(
+        'SELECT status FROM daily_accounts WHERE family_id = ? AND account_date = ?',
+        [familyId, existing.order_date]
+      );
+      if (dayRow?.status === 'closed') {
+        return {
+          status: 409,
+          error: `Account for ${existing.order_date} is closed. Reopen it before rejecting orders.`,
+        };
+      }
+
+      const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
+      const updateInfo = await tx.run(
+        `UPDATE daily_orders
+         SET status = 'rejected', reviewed_by = ?, reviewed_at = ${nowExpr}, updated_at = ${nowExpr}
+         WHERE id = ? AND family_id = ? AND status = 'pending'`,
+        [req.user.id, orderId, familyId]
+      );
+
+      if (updateInfo.changes !== 1) {
+        return {
+          status: 409,
+          error: 'Order could not be rejected because it is no longer pending.',
+        };
+      }
+
+      await bumpFamilySyncVersion(tx, familyId);
+      const updated = await tx.get('SELECT * FROM daily_orders WHERE id = ?', [
+        orderId,
+      ]);
+      return { status: 200, order: updated };
+    });
+
+    if (result.error) {
+      return res.status(result.status).json({ error: result.error });
     }
-
-    const nowExpr = db.type === 'postgres' ? 'NOW()' : "datetime('now')";
-    const updateInfo = await db.run(
-      `UPDATE daily_orders
-       SET status = 'rejected', reviewed_by = ?, reviewed_at = ${nowExpr}, updated_at = ${nowExpr}
-       WHERE id = ? AND status = 'pending'`,
-      [req.user.id, orderId]
-    );
-
-    if (updateInfo.changes !== 1) {
-      return res.status(409).json({
-        error: 'Order could not be rejected because it is no longer pending.',
-      });
-    }
-
-    const updated = await db.get('SELECT * FROM daily_orders WHERE id = ?', [
-      orderId,
-    ]);
     return res.json({
       message: 'Order rejected',
-      order: updated,
+      order: result.order,
     });
   } catch (err) {
     return next(err);
@@ -368,10 +405,10 @@ router.post('/orders/:id/reject', async (req, res, next) => {
 
 /**
  * POST /api/admin/orders/accept-all
- * Accept all pending orders for a date (default today) inside a single transaction.
  */
 router.post('/orders/accept-all', async (req, res, next) => {
   try {
+    const familyId = req.user.familyId;
     const rawDate = req.body?.date;
     const orderDate =
       typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
@@ -380,8 +417,8 @@ router.post('/orders/accept-all', async (req, res, next) => {
 
     const result = await db.transaction(async (tx) => {
       const dayRow = await tx.get(
-        'SELECT status FROM daily_accounts WHERE account_date = ?',
-        [orderDate]
+        'SELECT status FROM daily_accounts WHERE family_id = ? AND account_date = ?',
+        [familyId, orderDate]
       );
       if (dayRow?.status === 'closed') {
         return {
@@ -390,8 +427,8 @@ router.post('/orders/accept-all', async (req, res, next) => {
       }
 
       const pendingOrders = await tx.query(
-        "SELECT * FROM daily_orders WHERE order_date = ? AND status = 'pending' ORDER BY id ASC",
-        [orderDate]
+        "SELECT * FROM daily_orders WHERE family_id = ? AND order_date = ? AND status = 'pending' ORDER BY id ASC",
+        [familyId, orderDate]
       );
 
       let acceptedCount = 0;
@@ -402,15 +439,16 @@ router.post('/orders/accept-all', async (req, res, next) => {
         const updateInfo = await tx.run(
           `UPDATE daily_orders
            SET status = 'accepted', reviewed_by = ?, reviewed_at = ${nowExpr}, updated_at = ${nowExpr}
-           WHERE id = ? AND status = 'pending'`,
-          [req.user.id, order.id]
+           WHERE id = ? AND family_id = ? AND status = 'pending'`,
+          [req.user.id, order.id, familyId]
         );
 
         if (updateInfo.changes === 1) {
           await tx.run(
-            `INSERT INTO expenses (order_id, member_id, expense_date, tea_price, gathiya_qty, wafers_qty, amount)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO expenses (family_id, order_id, member_id, expense_date, tea_price, gathiya_qty, wafers_qty, amount)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [
+              familyId,
               order.id,
               order.member_id,
               order.order_date,
@@ -423,6 +461,10 @@ router.post('/orders/accept-all', async (req, res, next) => {
           acceptedCount += 1;
           totalAcceptedAmount += Number(order.total_amount);
         }
+      }
+
+      if (acceptedCount > 0) {
+        await bumpFamilySyncVersion(tx, familyId);
       }
 
       return { acceptedCount, totalAcceptedAmount };
@@ -447,18 +489,10 @@ router.post('/orders/accept-all', async (req, res, next) => {
   }
 });
 
-/**
- * GET /api/admin/sheets/status
- * Check Google Sheets live synchronization configuration & last sync status.
- */
 router.get('/sheets/status', (_req, res) => {
   res.json(getSyncStatus());
 });
 
-/**
- * POST /api/admin/sheets/sync
- * Trigger manual synchronization to Google Sheets.
- */
 router.post('/sheets/sync', async (_req, res, next) => {
   try {
     const result = await syncToGoogleSheets();

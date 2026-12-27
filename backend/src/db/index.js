@@ -32,39 +32,57 @@ class DatabaseAdapter {
     this.type = env.dbType;
     this.sqlite = null;
     this.pgPool = null;
+    this.initPromise = null;
   }
 
   async init() {
-    if (this.type === 'postgres') {
-      if (!env.databaseUrl) {
-        throw new Error('DATABASE_URL is required when DB_TYPE=postgres');
+    if (this.pgPool || this.sqlite) return;
+    if (this.initPromise) return this.initPromise;
+
+    this.initPromise = (async () => {
+      env.validateProductionConfig();
+      this.type = env.dbType;
+
+      if (this.type === 'postgres') {
+        if (!env.databaseUrl) {
+          throw new Error('DATABASE_URL is required when DB_TYPE=postgres');
+        }
+        const useSsl =
+          env.nodeEnv === 'production' ||
+          /sslmode=require|neon\.tech|supabase\.co|render\.com/i.test(env.databaseUrl);
+        this.pgPool = new Pool({
+          connectionString: env.databaseUrl,
+          max: env.isServerless ? 3 : 10,
+          idleTimeoutMillis: 15000,
+          connectionTimeoutMillis: 10000,
+          ssl: useSsl ? { rejectUnauthorized: false } : false,
+        });
+        this.pgPool.on('error', (err) => {
+          console.error('[PostgreSQL Pool Error]', err.message);
+        });
+        await this.pgPool.query('SELECT 1');
+      } else {
+        const sqliteMod =
+          typeof process.getBuiltinModule === 'function'
+            ? process.getBuiltinModule('node:sqlite')
+            : null;
+        const { DatabaseSync } = sqliteMod || eval("require('node:sqlite')");
+        if (env.sqlitePath !== ':memory:') {
+          const dir = path.dirname(path.resolve(env.sqlitePath));
+          fs.mkdirSync(dir, { recursive: true });
+        }
+        this.sqlite = new DatabaseSync(env.sqlitePath);
+        this.sqlite.exec('PRAGMA foreign_keys = ON;');
+        if (env.sqlitePath !== ':memory:') {
+          this.sqlite.exec('PRAGMA journal_mode = WAL;');
+        }
       }
-      const useSsl =
-        env.nodeEnv === 'production' ||
-        /sslmode=require|neon\.tech|supabase\.co|render\.com/i.test(env.databaseUrl);
-      this.pgPool = new Pool({
-        connectionString: env.databaseUrl,
-        max: 3,
-        idleTimeoutMillis: 10000,
-        connectionTimeoutMillis: 8000,
-        ssl: useSsl ? { rejectUnauthorized: false } : false,
-      });
-      await this.pgPool.query('SELECT 1');
-    } else {
-      const sqliteMod =
-        typeof process.getBuiltinModule === 'function'
-          ? process.getBuiltinModule('node:sqlite')
-          : null;
-      const { DatabaseSync } = sqliteMod || eval("require('node:sqlite')");
-      if (env.sqlitePath !== ':memory:') {
-        const dir = path.dirname(path.resolve(env.sqlitePath));
-        fs.mkdirSync(dir, { recursive: true });
-      }
-      this.sqlite = new DatabaseSync(env.sqlitePath);
-      this.sqlite.exec('PRAGMA foreign_keys = ON;');
-      if (env.sqlitePath !== ':memory:') {
-        this.sqlite.exec('PRAGMA journal_mode = WAL;');
-      }
+    })();
+
+    try {
+      await this.initPromise;
+    } finally {
+      this.initPromise = null;
     }
   }
 

@@ -8,6 +8,38 @@ const { authenticateJWT } = require('../middleware/auth');
 const router = express.Router();
 
 const PIN_REGEX = /^\d{4,6}$/;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILED_ATTEMPTS = 15;
+const failedLoginTracker = new Map();
+
+function getRateLimitKey(req, identifier) {
+  const ip = req.ip || req.headers['x-forwarded-for'] || 'local';
+  return `${ip}:${String(identifier || '').toLowerCase()}`;
+}
+
+function isRateLimited(key) {
+  const entry = failedLoginTracker.get(key);
+  if (!entry) return false;
+  if (Date.now() > entry.resetAt) {
+    failedLoginTracker.delete(key);
+    return false;
+  }
+  return entry.count >= MAX_FAILED_ATTEMPTS;
+}
+
+function recordFailedAttempt(key) {
+  const now = Date.now();
+  const entry = failedLoginTracker.get(key);
+  if (!entry || now > entry.resetAt) {
+    failedLoginTracker.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearFailedAttempts(key) {
+  failedLoginTracker.delete(key);
+}
 
 function sanitizeMember(member) {
   return {
@@ -49,6 +81,13 @@ router.post('/login', async (req, res, next) => {
       return res.status(400).json({ error: 'PIN must be 4 to 6 digits' });
     }
 
+    const rateKey = getRateLimitKey(req, memberId || username);
+    if (isRateLimited(rateKey)) {
+      return res.status(429).json({
+        error: 'Too many failed login attempts. Please try again in 15 minutes.',
+      });
+    }
+
     let member = null;
     if (memberId !== undefined && memberId !== null && memberId !== '') {
       member = await db.get('SELECT * FROM members WHERE id = ?', [Number(memberId)]);
@@ -61,13 +100,17 @@ router.post('/login', async (req, res, next) => {
     }
 
     if (!member || !member.is_active) {
+      recordFailedAttempt(rateKey);
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     const pinMatch = await bcrypt.compare(pin, member.pin_hash);
     if (!pinMatch) {
+      recordFailedAttempt(rateKey);
       return res.status(401).json({ error: 'Invalid credentials' });
     }
+
+    clearFailedAttempts(rateKey);
 
     const token = jwt.sign(
       { id: member.id, username: member.username, role: member.role },

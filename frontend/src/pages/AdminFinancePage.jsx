@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { IndianRupee, RefreshCw, Users, Wallet } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { getCurrentMonthIST, getTodayIST } from '../utils/date';
@@ -13,6 +13,7 @@ export function AdminFinancePage() {
 
   const [payAmount, setPayAmount] = useState('');
   const [paying, setPaying] = useState(false);
+  const syncVersionRef = useRef(null);
 
   const loadFinance = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -25,6 +26,9 @@ export function AdminFinancePage() {
       ]);
       setOverview(ov);
       setPaymentsData(pay);
+      if (ov.syncVersion !== undefined) {
+        syncVersionRef.current = ov.syncVersion;
+      }
     } catch (err) {
       if (!silent) setError(err.message || 'Failed to load balances');
     } finally {
@@ -32,13 +36,24 @@ export function AdminFinancePage() {
     }
   }, []);
 
+  const checkSyncAndRefresh = useCallback(async () => {
+    try {
+      const sync = await apiRequest('/sync/version');
+      if (sync.syncVersion !== syncVersionRef.current) {
+        await loadFinance(true);
+      }
+    } catch {
+      // Ignore transient network errors
+    }
+  }, [loadFinance]);
+
   useEffect(() => {
     loadFinance(false);
     const onVisible = () => {
-      if (!document.hidden) loadFinance(true);
+      if (!document.hidden) checkSyncAndRefresh();
     };
     const interval = setInterval(() => {
-      if (!document.hidden) loadFinance(true);
+      if (!document.hidden) checkSyncAndRefresh();
     }, 5000);
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
@@ -47,7 +62,7 @@ export function AdminFinancePage() {
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [loadFinance]);
+  }, [loadFinance, checkSyncAndRefresh]);
 
   const shopkeeper = paymentsData?.shopkeeper || overview?.shopkeeper || {
     totalBill: 0,
@@ -79,8 +94,13 @@ export function AdminFinancePage() {
 
     setPaying(true);
     try {
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random()}`;
       const res = await apiRequest('/khata/admin/payments', {
         method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({
           amount: parsedPay,
           payment_date: getTodayIST(),
