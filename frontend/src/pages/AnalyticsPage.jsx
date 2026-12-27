@@ -3,7 +3,6 @@ import {
   BarChart3,
   Calendar,
   Download,
-  FileSpreadsheet,
   FileText,
   RefreshCw,
   TrendingUp,
@@ -266,14 +265,14 @@ export function AnalyticsPage() {
       {error && <Alert type="error">{error}</Alert>}
       {feedback && <Alert type="success">{feedback}</Alert>}
 
-      {/* Export Center */}
+      {/* Export Center (PDF only) */}
       <Card
         elevated
-        title="Export Reports (PDF & Excel)"
+        title="Export Reports (PDF)"
         subtitle="Downloads match your selected date range"
         action={<Download className="w-4 h-4 text-[#385B83]" />}
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <Button
             size="md"
             loading={downloading === 'my-pdf'}
@@ -286,31 +285,12 @@ export function AnalyticsPage() {
           <Button
             size="md"
             variant="secondary"
-            loading={downloading === 'my-xlsx'}
-            onClick={() => handleExport('my-xlsx')}
-            className="w-full justify-center"
-          >
-            <FileSpreadsheet className="w-4 h-4 shrink-0" />
-            <span className="truncate">Download My Report (Excel)</span>
-          </Button>
-          <Button
-            size="md"
             loading={downloading === 'group-pdf'}
             onClick={() => handleExport('group-pdf')}
             className="w-full justify-center"
           >
             <FileText className="w-4 h-4 shrink-0" />
             <span className="truncate">Download Group Report (PDF)</span>
-          </Button>
-          <Button
-            size="md"
-            variant="secondary"
-            loading={downloading === 'group-xlsx'}
-            onClick={() => handleExport('group-xlsx')}
-            className="w-full justify-center"
-          >
-            <FileSpreadsheet className="w-4 h-4 shrink-0" />
-            <span className="truncate">Download Group Report (Excel)</span>
           </Button>
         </div>
       </Card>

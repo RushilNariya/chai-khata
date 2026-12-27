@@ -273,7 +273,7 @@ async function getGroupAnalytics({ familyId, range }) {
           ? Number(((m.totalAmount / summary.grandTotal) * 100).toFixed(1))
           : 0,
     }))
-    .sort((a, b) => b.totalAmount - a.totalAmount || a.name.localeCompare(b.name));
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   const itemBreakdown = [
     { key: 'tea10', label: '₹10 Chai', quantity: summary.tea10Count, unit: 'cups', amount: summary.tea10Amount },

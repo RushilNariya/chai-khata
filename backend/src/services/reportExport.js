@@ -632,21 +632,105 @@ function buildGroupPdfBuffer(group) {
     renderPdfTable(
       doc,
       [
-        { header: 'MEMBER', width: width * 0.4, align: 'left' },
-        { header: 'ORDERS', width: width * 0.2, align: 'right' },
-        { header: 'CHAI CUPS', width: width * 0.2, align: 'right' },
-        { header: 'SPEND', width: width * 0.2, align: 'right' },
+        { header: 'MEMBER', width: width * 0.5, align: 'left' },
+        { header: 'ORDERS', width: width * 0.25, align: 'right' },
+        { header: 'SPEND', width: width * 0.25, align: 'right' },
       ],
       group.memberBreakdown.map((m) => [
         m.name,
         m.orderCount,
-        m.teaCups,
         formatMoney(m.totalAmount),
       ]),
-      ['TOTAL', group.summary.acceptedOrderCount, group.summary.totalChaiCups, formatMoney(group.summary.grandTotal)]
+      ['TOTAL', group.summary.acceptedOrderCount, formatMoney(group.summary.grandTotal)]
     );
 
-    drawOrderCards(doc, group.acceptedOrders, true);
+    doc
+      .fillColor('#142B4A')
+      .font('Helvetica-Bold')
+      .fontSize(12)
+      .text('Accepted order history (Member-wise)', left);
+    doc
+      .fillColor('#748197')
+      .font('Helvetica')
+      .fontSize(8.5)
+      .text('Grouped alphabetically by member · Newest orders first per member.', left, doc.y + 2);
+    doc.moveDown(0.6);
+
+    const membersWithOrders = group.memberBreakdown.filter((m) => m.orderCount > 0);
+    if (membersWithOrders.length === 0) {
+      doc
+        .fillColor('#748197')
+        .font('Helvetica')
+        .fontSize(9.5)
+        .text('No accepted orders in this period.');
+      doc.moveDown(0.8);
+    } else {
+      for (const m of membersWithOrders) {
+        const memberOrders = group.acceptedOrders.filter((o) => o.member_id === m.id);
+        if (doc.y + 70 > doc.page.height - doc.page.margins.bottom) {
+          doc.addPage();
+        }
+        doc
+          .fillColor('#142B4A')
+          .font('Helvetica-Bold')
+          .fontSize(10.5)
+          .text(
+            `${m.name}  —  ${m.orderCount} order${m.orderCount === 1 ? '' : 's'}  (${formatMoney(
+              m.totalAmount
+            )})`,
+            left
+          );
+        doc.moveDown(0.3);
+        for (const o of memberOrders) {
+          const cardH = 42;
+          if (doc.y + cardH > doc.page.height - doc.page.margins.bottom - 45) {
+            doc.addPage();
+          }
+          const y = doc.y;
+          doc.roundedRect(left, y, width, cardH, 5).fillAndStroke('#FFFFFF', '#E4EAF2');
+          doc
+            .fillColor('#142B4A')
+            .font('Helvetica-Bold')
+            .fontSize(9.5)
+            .text(`#${String(o.id).padStart(3, '0')}`, left + 12, y + 8, { continued: true })
+            .fillColor('#748197')
+            .font('Helvetica')
+            .fontSize(8.5)
+            .text(`   ${formatPrettyDate(o.order_date)}`);
+
+          const parts = [];
+          if (Number(o.tea_price) > 0) parts.push(`Rs.${o.tea_price} Chai x 1`);
+          if (Number(o.gathiya_qty) > 0) parts.push(`Gathiya x ${o.gathiya_qty}`);
+          if (Number(o.wafers_qty) > 0) parts.push(`Wafers x ${o.wafers_qty}`);
+
+          doc
+            .fillColor('#385B83')
+            .font('Helvetica')
+            .fontSize(8.5)
+            .text(parts.join('  ·  '), left + 12, y + 23, { width: width - 130 });
+
+          doc
+            .fillColor('#142B4A')
+            .font('Helvetica-Bold')
+            .fontSize(10)
+            .text(formatMoney(o.total_amount), left + width - 115, y + 8, {
+              width: 103,
+              align: 'right',
+            });
+          doc
+            .fillColor('#269B70')
+            .font('Helvetica-Bold')
+            .fontSize(8)
+            .text('Accepted', left + width - 115, y + 24, {
+              width: 103,
+              align: 'right',
+            });
+
+          doc.y = y + cardH + 6;
+        }
+        doc.moveDown(0.4);
+      }
+    }
     drawTotalBannerAndFooters(
       doc,
       group.summary.grandTotal,
