@@ -109,7 +109,14 @@ async function runMigrations() {
   for (const m of MIGRATIONS) {
     if (applied.has(m.id)) continue;
     await m.up();
-    await db.run('INSERT INTO schema_migrations (id) VALUES (?)', [m.id]);
+    if (db.type === 'postgres') {
+      await db.run(
+        'INSERT INTO schema_migrations (id) VALUES (?) ON CONFLICT (id) DO NOTHING',
+        [m.id]
+      );
+    } else {
+      await db.run('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)', [m.id]);
+    }
   }
 }
 
