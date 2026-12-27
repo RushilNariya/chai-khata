@@ -1,16 +1,106 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
+  Bell,
   IndianRupee,
   LayoutDashboard,
   LogOut,
   ShieldCheck,
   UserCircle,
+  X,
 } from 'lucide-react';
+import { apiRequest } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { formatTimeIST } from '../../utils/date';
 import { Badge } from '../ui/CommonUI';
 
 export function AppLayout({ activeTab, onTabChange, children }) {
   const { user, isAdmin, logout } = useAuth();
+  const [events, setEvents] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [toastEvent, setToastEvent] = useState(null);
+  const [notifPerm, setNotifPerm] = useState(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
+  const syncVersionRef = useRef(null);
+  const seenIdsRef = useRef(new Set());
+  const initializedRef = useRef(false);
+  const toastTimerRef = useRef(null);
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const res = await apiRequest('/sync/notifications');
+      if (res.syncVersion !== undefined) {
+        syncVersionRef.current = res.syncVersion;
+      }
+      const list = res.events || [];
+      setEvents(list);
+
+      if (!initializedRef.current) {
+        for (const ev of list) seenIdsRef.current.add(ev.id);
+        initializedRef.current = true;
+        return;
+      }
+
+      const fresh = list.filter((ev) => !seenIdsRef.current.has(ev.id));
+      if (fresh.length > 0) {
+        for (const ev of fresh) seenIdsRef.current.add(ev.id);
+        setUnreadCount((c) => c + fresh.length);
+        const latest = fresh[0];
+        setToastEvent(latest);
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToastEvent(null), 5000);
+
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          try {
+            new Notification(`Chai Khata · ${latest.title}`, {
+              body: latest.body,
+              icon: '/chai-icon.png',
+            });
+          } catch {
+            // Ignore notification errors on restricted WebViews
+          }
+        }
+      }
+    } catch {
+      // Ignore transient polling errors
+    }
+  }, []);
+
+  useEffect(() => {
+    seenIdsRef.current = new Set();
+    initializedRef.current = false;
+    syncVersionRef.current = null;
+    loadNotifications();
+
+    const interval = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const sync = await apiRequest('/sync/version');
+        if (sync.syncVersion !== syncVersionRef.current) {
+          await loadNotifications();
+        }
+      } catch {
+        // Ignore transient errors
+      }
+    }, 5000);
+
+    return () => {
+      clearInterval(interval);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, [user?.id, loadNotifications]);
+
+  const requestBrowserNotif = async () => {
+    if (typeof Notification === 'undefined') return;
+    try {
+      const perm = await Notification.requestPermission();
+      setNotifPerm(perm);
+    } catch {
+      // Ignore
+    }
+  };
 
   const navItems = [
     ...(isAdmin
@@ -91,7 +181,7 @@ export function AppLayout({ activeTab, onTabChange, children }) {
             })}
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 relative">
             <div className="hidden sm:flex flex-col items-end">
               <span className="text-xs font-semibold text-[#142B4A] leading-tight">
                 {user?.name}
@@ -100,6 +190,24 @@ export function AppLayout({ activeTab, onTabChange, children }) {
                 {user?.role}
               </span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setBellOpen((v) => !v);
+                setUnreadCount(0);
+              }}
+              title="Notifications"
+              className="relative inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white hover:bg-[#F5F8FC] border border-[#E4EAF2] text-[#142B4A] transition-colors shadow-[0_1px_2px_rgba(20,43,74,0.04)] cursor-pointer"
+            >
+              <Bell className="w-4 h-4" strokeWidth={1.9} />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D65D69] text-white text-[10px] font-bold flex items-center justify-center">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={logout}
@@ -109,9 +217,100 @@ export function AppLayout({ activeTab, onTabChange, children }) {
               <LogOut className="w-3.5 h-3.5" strokeWidth={1.9} />
               <span className="hidden sm:inline">Sign Out</span>
             </button>
+
+            {bellOpen && (
+              <div className="absolute right-0 top-12 w-72 sm:w-80 rounded-2xl bg-white/95 backdrop-blur-xl border border-[#DCE8F5] shadow-[0_20px_44px_-12px_rgba(20,43,74,0.28)] overflow-hidden z-50">
+                <div className="px-3.5 py-2.5 border-b border-[#E4EAF2] flex items-center justify-between bg-[#F5F8FC]/80">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#142B4A]">
+                    Notifications
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {notifPerm === 'default' && (
+                      <button
+                        type="button"
+                        onClick={requestBrowserNotif}
+                        className="text-[11px] font-semibold text-[#385B83] hover:text-[#142B4A] cursor-pointer"
+                      >
+                        Enable Alerts
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setBellOpen(false)}
+                      className="text-[#748197] hover:text-[#142B4A] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="max-h-72 overflow-y-auto divide-y divide-[#E4EAF2]">
+                  {events.length === 0 ? (
+                    <p className="text-xs text-[#748197] py-6 text-center">
+                      No notifications yet.
+                    </p>
+                  ) : (
+                    events.map((ev) => (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        onClick={() => {
+                          setBellOpen(false);
+                          if (ev.tab) onTabChange(ev.tab);
+                        }}
+                        className="w-full text-left px-3.5 py-2.5 hover:bg-[#F5F8FC] transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#142B4A]">
+                            {ev.title}
+                          </span>
+                          {ev.timestamp && (
+                            <span className="text-[10px] text-[#748197] shrink-0">
+                              {formatTimeIST(ev.timestamp)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#748197] mt-0.5">{ev.body}</p>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </header>
+
+      {toastEvent && (
+        <div className="fixed top-[calc(4.5rem+env(safe-area-inset-top))] right-3 left-3 sm:left-auto sm:w-80 z-40">
+          <div
+            onClick={() => {
+              if (toastEvent.tab) onTabChange(toastEvent.tab);
+              setToastEvent(null);
+            }}
+            className="p-3.5 rounded-2xl bg-white/95 backdrop-blur-xl border border-[#DCE8F5] shadow-[0_14px_30px_-8px_rgba(20,43,74,0.28)] flex items-start justify-between gap-2.5 cursor-pointer"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[#142B4A] text-white flex items-center justify-center shrink-0 mt-0.5">
+                <Bell className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#142B4A]">{toastEvent.title}</p>
+                <p className="text-xs text-[#748197] mt-0.5">{toastEvent.body}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setToastEvent(null);
+              }}
+              className="text-[#748197] hover:text-[#142B4A] shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-3.5 sm:px-6 pt-4 sm:pt-6 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-10">
         <div className="mb-3.5 flex items-center justify-between gap-2 sm:hidden px-0.5">

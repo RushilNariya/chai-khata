@@ -1,17 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Edit3, KeyRound, Save, Smartphone, Trash2, UserCircle } from 'lucide-react';
+import { KeyRound, Smartphone, Trash2, UserCircle } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Alert, Badge, Button, Card } from '../components/ui/CommonUI';
 
 export function ProfilePage() {
-  const { user, isAdmin, refreshUser } = useAuth();
-  const [activeSection, setActiveSection] = useState(null); // null | 'name' | 'pin' | 'upi' | 'reset'
+  const { user, isAdmin } = useAuth();
+  const [activeSection, setActiveSection] = useState(null); // null | 'pin' | 'upi' | 'reset'
   const [globalMsg, setGlobalMsg] = useState('');
   const [globalErr, setGlobalErr] = useState('');
-
-  const [name, setName] = useState(user?.name || '');
-  const [profileSaving, setProfileSaving] = useState(false);
 
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
@@ -45,26 +42,6 @@ export function ProfilePage() {
     setConfirmClearAll(false);
     setConfirmUpiModal(false);
     setActiveSection((prev) => (prev === key ? null : key));
-  };
-
-  const handleProfileSave = async (e) => {
-    e.preventDefault();
-    setGlobalMsg('');
-    setGlobalErr('');
-    setProfileSaving(true);
-    try {
-      const res = await apiRequest('/auth/profile', {
-        method: 'PUT',
-        body: JSON.stringify({ name }),
-      });
-      await refreshUser();
-      setGlobalMsg(res.message || 'Profile updated');
-      setActiveSection(null);
-    } catch (err) {
-      setGlobalErr(err.message || 'Failed to update profile');
-    } finally {
-      setProfileSaving(false);
-    }
   };
 
   const handlePinChange = async (e) => {
@@ -188,14 +165,6 @@ export function ProfilePage() {
 
         <div className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <Button
-            variant={activeSection === 'name' ? 'primary' : 'secondary'}
-            onClick={() => toggleSection('name')}
-            className="w-full justify-center"
-          >
-            <Edit3 className="w-4 h-4" />
-            Edit Name
-          </Button>
-          <Button
             variant={activeSection === 'pin' ? 'primary' : 'secondary'}
             onClick={() => toggleSection('pin')}
             className="w-full justify-center"
@@ -229,30 +198,6 @@ export function ProfilePage() {
           )}
         </div>
       </Card>
-
-      {activeSection === 'name' && (
-        <Card elevated title="Edit Display Name">
-          <form onSubmit={handleProfileSave} className="space-y-4">
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={100}
-              required
-              className="lg-input w-full px-3.5 py-2.5 rounded-xl text-sm"
-            />
-            <div className="flex gap-2">
-              <Button type="submit" loading={profileSaving}>
-                <Save className="w-4 h-4" />
-                Save Name
-              </Button>
-              <Button type="button" variant="secondary" onClick={() => setActiveSection(null)}>
-                Cancel
-              </Button>
-            </div>
-          </form>
-        </Card>
-      )}
 
       {activeSection === 'pin' && (
         <Card elevated title="Change Security PIN" subtitle="Keep your 4–6 digit PIN private">
