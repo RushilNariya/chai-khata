@@ -119,19 +119,17 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
         ? req.query.endDate
         : null;
 
-    const [todayRow, monthRow, allTimeRow, paidRow, skRow, familyRow, members, memberAggRows] =
+    const [expTotalsRow, paidRow, skRow, familyRow, members, memberAggRows, recentPayments] =
       await Promise.all([
         db.get(
-          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND expense_date = ?',
-          [familyId, today]
+          `SELECT
+             COALESCE(SUM(CASE WHEN expense_date = ? THEN amount ELSE 0 END), 0) AS today_total,
+             COALESCE(SUM(CASE WHEN expense_date LIKE ? THEN amount ELSE 0 END), 0) AS month_total,
+             COALESCE(SUM(amount), 0) AS all_total
+           FROM expenses
+           WHERE family_id = ?`,
+          [today, `${month}%`, familyId]
         ),
-        db.get(
-          'SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ? AND expense_date LIKE ?',
-          [familyId, `${month}%`]
-        ),
-        db.get('SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ?', [
-          familyId,
-        ]),
         db.get(
           'SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments WHERE family_id = ?',
           [familyId]
@@ -160,10 +158,19 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
            GROUP BY member_id`,
           [today, `${month}%`, familyId]
         ),
+        db.query(
+          `SELECT p.*, m.name AS recorded_by_name
+           FROM shopkeeper_payments p
+           JOIN members m ON m.id = p.recorded_by
+           WHERE p.family_id = ?
+           ORDER BY p.payment_date DESC, p.id DESC
+           LIMIT 100`,
+          [familyId]
+        ),
       ]);
 
     const shopkeeperOpening = Number(skRow?.opening_balance || 0);
-    const totalBill = shopkeeperOpening + Number(allTimeRow?.total || 0);
+    const totalBill = shopkeeperOpening + Number(expTotalsRow?.all_total || 0);
     const totalPaid = Number(paidRow?.total || 0);
     const pendingAmount = totalBill - totalPaid;
 
@@ -246,8 +253,8 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
       month,
       syncVersion: Number(familyRow?.sync_version || 1),
       groupTotals: {
-        todayTotal: Number(todayRow?.total || 0),
-        monthlyTotal: Number(monthRow?.total || 0),
+        todayTotal: Number(expTotalsRow?.today_total || 0),
+        monthlyTotal: Number(expTotalsRow?.month_total || 0),
         allTimeTotal: totalBill,
       },
       shopkeeper: {
@@ -255,6 +262,7 @@ router.get('/admin/overview', requireRole('admin'), async (req, res, next) => {
         totalPaid,
         pendingAmount,
       },
+      payments: recentPayments,
       memberSummaries,
       expenses,
       monthlyReport,

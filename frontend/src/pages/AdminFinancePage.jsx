@@ -20,12 +20,14 @@ export function AdminFinancePage() {
     if (!silent) setError('');
     try {
       const month = getCurrentMonthIST();
-      const [ov, pay] = await Promise.all([
-        apiRequest(`/khata/admin/overview?month=${encodeURIComponent(month)}`),
-        apiRequest('/khata/admin/payments'),
-      ]);
+      const ov = await apiRequest(
+        `/khata/admin/overview?month=${encodeURIComponent(month)}`
+      );
       setOverview(ov);
-      setPaymentsData(pay);
+      setPaymentsData({
+        shopkeeper: ov.shopkeeper,
+        payments: ov.payments || [],
+      });
       if (ov.syncVersion !== undefined) {
         syncVersionRef.current = ov.syncVersion;
       }
