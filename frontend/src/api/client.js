@@ -6,7 +6,11 @@ export function getApiBaseUrl() {
   try {
     const custom = localStorage.getItem(API_URL_KEY);
     if (custom && custom.trim()) {
-      return custom.trim().replace(/\/$/, '');
+      const cleaned = custom.trim().replace(/\/$/, '');
+      if (!/^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(\/|$)/i.test(cleaned)) {
+        return cleaned;
+      }
+      localStorage.removeItem(API_URL_KEY);
     }
   } catch {
     // Ignore storage errors
@@ -58,19 +62,31 @@ export async function apiRequest(path, options = {}) {
   }
 
   const method = (options.method || 'GET').toUpperCase();
-  const maxAttempts = method === 'GET' ? 2 : 1;
+  const maxAttempts = method === 'GET' ? 3 : 1;
+  const baseUrl = getApiBaseUrl();
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const response = await fetch(`${getApiBaseUrl()}${path}`, {
-      ...options,
-      headers,
-    });
+    let response;
+    try {
+      response = await fetch(`${baseUrl}${path}`, {
+        ...options,
+        headers,
+      });
+    } catch (err) {
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      throw new Error(
+        `Cannot reach server (${baseUrl}). Check internet or Server Endpoint. [${err?.message || 'Network error'}]`
+      );
+    }
 
     if (
       attempt < maxAttempts &&
       [502, 503, 504].includes(response.status)
     ) {
-      await new Promise((r) => setTimeout(r, 800));
+      await new Promise((r) => setTimeout(r, 1200));
       continue;
     }
 
