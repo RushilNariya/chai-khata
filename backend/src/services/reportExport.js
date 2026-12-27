@@ -295,9 +295,29 @@ function renderPdfTable(doc, columns, rows, totalRow) {
   doc.moveDown(0.8);
 }
 
+function formatPrettyDate(isoDate) {
+  if (!isoDate) return '';
+  try {
+    const [y, m, d] = String(isoDate).slice(0, 10).split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.toLocaleDateString('en-GB', {
+      timeZone: 'UTC',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return String(isoDate);
+  }
+}
+
+function formatMoney(val) {
+  return `Rs.${Number(val || 0).toFixed(2)}`;
+}
+
 function createPdfBuffer(drawFn) {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 40, size: 'A4' });
+    const doc = new PDFDocument({ margin: 42, size: 'A4', bufferPages: true });
     const chunks = [];
     doc.on('data', (chunk) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -307,162 +327,331 @@ function createPdfBuffer(drawFn) {
   });
 }
 
-function buildMemberPdfBuffer(analytics) {
-  return createPdfBuffer((doc) => {
-    doc.fillColor('#142B4A').font('Helvetica-Bold').fontSize(18).text('Chai Khata');
+function drawStatementHeader(doc, { reportType, subjectLine, range }) {
+  const left = doc.page.margins.left;
+  const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+  const topY = doc.y;
+
+  doc.fillColor('#142B4A').font('Helvetica-Bold').fontSize(20).text('Chai Khata', left, topY);
+  doc
+    .fillColor('#385B83')
+    .font('Helvetica-Bold')
+    .fontSize(9.5)
+    .text(reportType, left, topY + 2, { width, align: 'right' });
+  doc
+    .fillColor('#748197')
+    .font('Helvetica')
+    .fontSize(8.5)
+    .text(`Generated ${formatPrettyDate(getTodayDate())}`, left, topY + 14, {
+      width,
+      align: 'right',
+    });
+
+  doc
+    .fillColor('#385B83')
+    .font('Helvetica')
+    .fontSize(9.5)
+    .text(
+      `${subjectLine}   |   Reporting period: ${range.label} (${formatPrettyDate(
+        range.startDate
+      )} - ${formatPrettyDate(range.endDate)})`,
+      left,
+      topY + 28,
+      { width }
+    );
+
+  const lineY = topY + 46;
+  doc
+    .moveTo(left, lineY)
+    .lineTo(left + width, lineY)
+    .strokeColor('#E4EAF2')
+    .lineWidth(1)
+    .stroke();
+  doc.y = lineY + 12;
+}
+
+function drawKpiRow(doc, cards) {
+  const left = doc.page.margins.left;
+  const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+  const y = doc.y;
+  const height = 52;
+  const colW = width / cards.length;
+
+  doc.roundedRect(left, y, width, height, 6).fillAndStroke('#F8FAFD', '#E4EAF2');
+
+  cards.forEach((c, idx) => {
+    const x = left + idx * colW;
+    if (idx > 0) {
+      doc
+        .moveTo(x, y)
+        .lineTo(x, y + height)
+        .strokeColor('#E4EAF2')
+        .lineWidth(0.8)
+        .stroke();
+    }
+    doc
+      .fillColor('#748197')
+      .font('Helvetica-Bold')
+      .fontSize(7.5)
+      .text(c.label.toUpperCase(), x + 12, y + 10, { width: colW - 24 });
+    doc
+      .fillColor('#142B4A')
+      .font('Helvetica-Bold')
+      .fontSize(15)
+      .text(c.value, x + 12, y + 24, { width: colW - 24 });
+  });
+
+  doc.y = y + height + 16;
+}
+
+function drawConsumptionSummary(doc, itemBreakdown, summary) {
+  const left = doc.page.margins.left;
+  const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+
+  doc.fillColor('#142B4A').font('Helvetica-Bold').fontSize(12).text('Consumption summary', left);
+  doc.moveDown(0.4);
+
+  const visibleItems = itemBreakdown.filter((it) => it.quantity > 0);
+  const rows = (visibleItems.length > 0 ? visibleItems : itemBreakdown).map((it) => [
+    it.label.replace('₹', 'Rs.'),
+    `${it.quantity} ${it.unit === 'pkts' ? 'packets' : it.unit}`,
+    formatMoney(it.amount),
+  ]);
+  const totalUnits = summary.totalChaiCups + summary.gathiyaPackets + summary.wafersPackets;
+
+  renderPdfTable(
+    doc,
+    [
+      { header: 'ITEM', width: width * 0.45, align: 'left' },
+      { header: 'QUANTITY', width: width * 0.28, align: 'right' },
+      { header: 'SPEND', width: width * 0.27, align: 'right' },
+    ],
+    rows,
+    ['TOTAL', `${totalUnits} units*`, formatMoney(summary.grandTotal)]
+  );
+
+  doc
+    .fillColor('#748197')
+    .font('Helvetica')
+    .fontSize(7.5)
+    .text(
+      '*Quantity total combines cups and packets; units are not directly comparable.',
+      left,
+      doc.y - 6
+    );
+  doc.moveDown(1);
+}
+
+function drawOrderCards(doc, acceptedOrders, showMemberName = false) {
+  const left = doc.page.margins.left;
+  const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+
+  doc
+    .fillColor('#142B4A')
+    .font('Helvetica-Bold')
+    .fontSize(12)
+    .text('Accepted order history', left);
+  doc
+    .fillColor('#748197')
+    .font('Helvetica')
+    .fontSize(8.5)
+    .text(
+      'Newest first · Each order is shown as one summary row. Item-level details are grouped beneath it.',
+      left,
+      doc.y + 2
+    );
+  doc.moveDown(0.6);
+
+  if (acceptedOrders.length === 0) {
+    doc
+      .fillColor('#748197')
+      .font('Helvetica')
+      .fontSize(9.5)
+      .text('No accepted orders in this period.');
+    doc.moveDown(0.8);
+    return;
+  }
+
+  for (const o of acceptedOrders) {
+    const cardH = 44;
+    if (doc.y + cardH > doc.page.height - doc.page.margins.bottom - 50) {
+      doc.addPage();
+    }
+    const y = doc.y;
+    doc.roundedRect(left, y, width, cardH, 5).fillAndStroke('#FFFFFF', '#E4EAF2');
+
+    const titleText = `#${String(o.id).padStart(3, '0')}`;
+    const datePart = formatPrettyDate(o.order_date);
+    const metaText = showMemberName ? `${datePart}  ·  ${o.member_name}` : datePart;
+
+    doc
+      .fillColor('#142B4A')
+      .font('Helvetica-Bold')
+      .fontSize(9.5)
+      .text(titleText, left + 12, y + 9, { continued: true })
+      .fillColor('#748197')
+      .font('Helvetica')
+      .fontSize(8.5)
+      .text(`   ${metaText}`);
+
+    const parts = [];
+    if (Number(o.tea_price) > 0) parts.push(`Rs.${o.tea_price} Chai x 1`);
+    if (Number(o.gathiya_qty) > 0) parts.push(`Gathiya x ${o.gathiya_qty}`);
+    if (Number(o.wafers_qty) > 0) parts.push(`Wafers x ${o.wafers_qty}`);
+
     doc
       .fillColor('#385B83')
       .font('Helvetica')
-      .fontSize(11)
-      .text(`Member Expense Report — ${analytics.member.name}`);
-    doc
-      .fillColor('#748197')
-      .fontSize(9)
-      .text(
-        `Range: ${analytics.range.label} (${analytics.range.startDate} to ${analytics.range.endDate})   |   Generated: ${getTodayDate()}`
-      );
-    doc.moveDown(0.8);
+      .fontSize(8.5)
+      .text(parts.join('  ·  '), left + 12, y + 24, { width: width - 130 });
 
     doc
-      .fillColor('#17263B')
+      .fillColor('#142B4A')
       .font('Helvetica-Bold')
       .fontSize(10)
-      .text(
-        `Accepted Orders: ${analytics.summary.acceptedOrderCount}   |   Total Chai: ${analytics.summary.totalChaiCups} cups   |   Gathiya: ${analytics.summary.gathiyaPackets} pkts   |   Wafers: ${analytics.summary.wafersPackets} pkts   |   Total Spent: Rs.${analytics.summary.grandTotal}`
-      );
-    doc.moveDown(0.8);
+      .text(formatMoney(o.total_amount), left + width - 115, y + 9, {
+        width: 103,
+        align: 'right',
+      });
+    doc
+      .fillColor('#269B70')
+      .font('Helvetica-Bold')
+      .fontSize(8)
+      .text('Accepted', left + width - 115, y + 25, {
+        width: 103,
+        align: 'right',
+      });
 
-    doc.fillColor('#142B4A').font('Helvetica-Bold').fontSize(12).text('Item-wise Summary');
-    doc.moveDown(0.3);
-    renderPdfTable(
-      doc,
-      [
-        { header: 'Item', width: 220, align: 'left' },
-        { header: 'Quantity', width: 145, align: 'right' },
-        { header: 'Amount', width: 150, align: 'right' },
-      ],
-      analytics.itemBreakdown.map((it) => [
-        it.label.replace('₹', 'Rs.'),
-        `${it.quantity} ${it.unit}`,
-        `Rs.${it.amount}`,
-      ]),
-      ['Total', '', `Rs.${analytics.summary.grandTotal}`]
+    doc.y = y + cardH + 7;
+  }
+  doc.moveDown(0.4);
+}
+
+function drawTotalBannerAndFooters(doc, totalAmount, footerLabel) {
+  const left = doc.page.margins.left;
+  const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+  if (doc.y + 65 > doc.page.height - doc.page.margins.bottom) {
+    doc.addPage();
+  }
+  const y = doc.y;
+  const bannerH = 44;
+  doc.roundedRect(left, y, width, bannerH, 6).fillAndStroke('#F5F8FC', '#E4EAF2');
+  doc
+    .fillColor('#748197')
+    .font('Helvetica-Bold')
+    .fontSize(8.5)
+    .text('TOTAL EXPENDITURE FOR THIS PERIOD', left + 14, y + 17);
+  doc
+    .fillColor('#269B70')
+    .font('Helvetica-Bold')
+    .fontSize(16)
+    .text(formatMoney(totalAmount), left + width - 170, y + 13, {
+      width: 156,
+      align: 'right',
+    });
+
+  doc.y = y + bannerH + 10;
+  doc
+    .fillColor('#748197')
+    .font('Helvetica')
+    .fontSize(8)
+    .text(
+      'This statement includes accepted orders recorded within the selected reporting period. Amounts are shown in Indian Rupees (INR).',
+      left,
+      doc.y,
+      { width }
     );
 
-    doc.fillColor('#142B4A').font('Helvetica-Bold').fontSize(12).text('Accepted Order Details');
-    doc.moveDown(0.3);
+  const range = doc.bufferedPageRange();
+  for (let i = range.start; i < range.start + range.count; i += 1) {
+    doc.switchToPage(i);
+    const fy = doc.page.height - 28;
+    doc
+      .fillColor('#748197')
+      .font('Helvetica')
+      .fontSize(8)
+      .text(footerLabel, left, fy, { width: width * 0.7, align: 'left' });
+    doc.text(`Page ${i + 1}`, left, fy, { width, align: 'right' });
+  }
+}
+
+function buildMemberPdfBuffer(analytics) {
+  return createPdfBuffer((doc) => {
+    drawStatementHeader(doc, {
+      reportType: 'MEMBER EXPENSE REPORT',
+      subjectLine: `Member: ${analytics.member.name}`,
+      range: analytics.range,
+    });
+
+    const avgOrder =
+      analytics.summary.acceptedOrderCount > 0
+        ? analytics.summary.grandTotal / analytics.summary.acceptedOrderCount
+        : 0;
+    drawKpiRow(doc, [
+      { label: 'Total Spent', value: formatMoney(analytics.summary.grandTotal) },
+      { label: 'Accepted Orders', value: String(analytics.summary.acceptedOrderCount) },
+      { label: 'Average / Order', value: formatMoney(avgOrder) },
+    ]);
+
+    drawConsumptionSummary(doc, analytics.itemBreakdown, analytics.summary);
     const accepted = analytics.orders.filter((o) => o.status === 'accepted');
-    const detailRows = [];
-    for (const o of accepted) {
-      for (const line of expandOrderItems(o)) {
-        detailRows.push([
-          o.order_date,
-          `#${String(o.id).padStart(3, '0')}`,
-          line.item,
-          line.quantity,
-          `Rs.${line.amount}`,
-        ]);
-      }
-    }
-    if (detailRows.length === 0) {
-      doc.fillColor('#748197').font('Helvetica').fontSize(10).text('No accepted orders in this period.');
-    } else {
-      renderPdfTable(
-        doc,
-        [
-          { header: 'Date', width: 95, align: 'left' },
-          { header: 'Order ID', width: 75, align: 'left' },
-          { header: 'Item', width: 165, align: 'left' },
-          { header: 'Quantity', width: 80, align: 'right' },
-          { header: 'Amount', width: 100, align: 'right' },
-        ],
-        detailRows,
-        ['Total', `${accepted.length} orders`, '', '', `Rs.${analytics.summary.grandTotal}`]
-      );
-    }
+    drawOrderCards(doc, accepted, false);
+    drawTotalBannerAndFooters(
+      doc,
+      analytics.summary.grandTotal,
+      'Chai Khata · Member expense statement'
+    );
   });
 }
 
 function buildGroupPdfBuffer(group) {
   return createPdfBuffer((doc) => {
-    doc.fillColor('#142B4A').font('Helvetica-Bold').fontSize(18).text('Chai Khata');
-    doc
-      .fillColor('#385B83')
-      .font('Helvetica')
-      .fontSize(11)
-      .text('Combined Group Analytics Report');
-    doc
-      .fillColor('#748197')
-      .fontSize(9)
-      .text(
-        `Range: ${group.range.label} (${group.range.startDate} to ${group.range.endDate})   |   Generated: ${getTodayDate()}   |   Accepted Orders: ${group.summary.acceptedOrderCount}`
-      );
-    doc.moveDown(0.8);
+    const left = doc.page.margins.left;
+    const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
 
-    doc.fillColor('#142B4A').font('Helvetica-Bold').fontSize(12).text('1. Overall Summary');
-    doc.moveDown(0.3);
+    drawStatementHeader(doc, {
+      reportType: 'GROUP EXPENSE REPORT',
+      subjectLine: 'Group: All 6 Members',
+      range: group.range,
+    });
+
+    const avgOrder =
+      group.summary.acceptedOrderCount > 0
+        ? group.summary.grandTotal / group.summary.acceptedOrderCount
+        : 0;
+    drawKpiRow(doc, [
+      { label: 'Total Spent', value: formatMoney(group.summary.grandTotal) },
+      { label: 'Accepted Orders', value: String(group.summary.acceptedOrderCount) },
+      { label: 'Average / Order', value: formatMoney(avgOrder) },
+    ]);
+
+    drawConsumptionSummary(doc, group.itemBreakdown, group.summary);
+
+    doc.fillColor('#142B4A').font('Helvetica-Bold').fontSize(12).text('Member-wise summary', left);
+    doc.moveDown(0.4);
     renderPdfTable(
       doc,
       [
-        { header: 'Item', width: 220, align: 'left' },
-        { header: 'Total Quantity', width: 145, align: 'right' },
-        { header: 'Total Amount', width: 150, align: 'right' },
-      ],
-      group.itemBreakdown.map((it) => [
-        it.label.replace('₹', 'Rs.'),
-        `${it.quantity} ${it.unit}`,
-        `Rs.${it.amount}`,
-      ]),
-      ['Grand Total', `${group.summary.totalChaiCups} chai`, `Rs.${group.summary.grandTotal}`]
-    );
-
-    doc.fillColor('#142B4A').font('Helvetica-Bold').fontSize(12).text('2. Member-wise Summary');
-    doc.moveDown(0.3);
-    renderPdfTable(
-      doc,
-      [
-        { header: 'Member', width: 175, align: 'left' },
-        { header: 'Orders', width: 90, align: 'right' },
-        { header: 'Chai Cups', width: 100, align: 'right' },
-        { header: 'Total Amount', width: 150, align: 'right' },
+        { header: 'MEMBER', width: width * 0.4, align: 'left' },
+        { header: 'ORDERS', width: width * 0.2, align: 'right' },
+        { header: 'CHAI CUPS', width: width * 0.2, align: 'right' },
+        { header: 'SPEND', width: width * 0.2, align: 'right' },
       ],
       group.memberBreakdown.map((m) => [
         m.name,
         m.orderCount,
         m.teaCups,
-        `Rs.${m.totalAmount}`,
+        formatMoney(m.totalAmount),
       ]),
-      ['Total', group.summary.acceptedOrderCount, group.summary.totalChaiCups, `Rs.${group.summary.grandTotal}`]
+      ['TOTAL', group.summary.acceptedOrderCount, group.summary.totalChaiCups, formatMoney(group.summary.grandTotal)]
     );
 
-    doc.fillColor('#142B4A').font('Helvetica-Bold').fontSize(12).text('3. Complete Order Details');
-    doc.moveDown(0.3);
-    if (group.acceptedOrders.length === 0) {
-      doc.fillColor('#748197').font('Helvetica').fontSize(10).text('No accepted orders in this period.');
-    } else {
-      renderPdfTable(
-        doc,
-        [
-          { header: 'Date', width: 85, align: 'left' },
-          { header: 'Order', width: 60, align: 'left' },
-          { header: 'Member', width: 100, align: 'left' },
-          { header: 'Tea', width: 70, align: 'right' },
-          { header: 'Gathiya', width: 65, align: 'right' },
-          { header: 'Wafers', width: 60, align: 'right' },
-          { header: 'Amount', width: 75, align: 'right' },
-        ],
-        group.acceptedOrders.map((o) => [
-          o.order_date,
-          `#${String(o.id).padStart(3, '0')}`,
-          o.member_name,
-          Number(o.tea_price) > 0 ? `Rs.${o.tea_price}` : '-',
-          o.gathiya_qty,
-          o.wafers_qty,
-          `Rs.${o.total_amount}`,
-        ]),
-        ['Grand Total', `${group.acceptedOrders.length}`, '', '', group.summary.gathiyaPackets, group.summary.wafersPackets, `Rs.${group.summary.grandTotal}`]
-      );
-    }
+    drawOrderCards(doc, group.acceptedOrders, true);
+    drawTotalBannerAndFooters(
+      doc,
+      group.summary.grandTotal,
+      'Chai Khata · Group expense statement'
+    );
   });
 }
 
