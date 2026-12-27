@@ -105,41 +105,45 @@ export async function apiRequest(path, options = {}) {
 
 export async function apiDownload(path, filename) {
   const token = getStoredToken();
+  const baseUrl = getApiBaseUrl();
+  const isCapacitorNative =
+    typeof window !== 'undefined' &&
+    Boolean(window.Capacitor?.isNativePlatform?.());
+
+  // On Android APK (Capacitor WebView), blob:<a download> is blocked by Android WebView.
+  // Hand off a short-lived 60s signed HTTPS download URL to the system browser / Download Manager.
+  if (isCapacitorNative && path.startsWith('/analytics/export/')) {
+    const tokenRes = await apiRequest('/analytics/export-token', { method: 'POST' });
+    const sep = path.includes('?') ? '&' : '?';
+    const directUrl = `${baseUrl}${path}${sep}dl_token=${encodeURIComponent(
+      tokenRes.downloadToken
+    )}`;
+    const opened = window.open(directUrl, '_system');
+    if (!opened) {
+      window.location.href = directUrl;
+    }
+    return;
+  }
+
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const response = await fetch(`${getApiBaseUrl()}${path}`, { headers });
+  const response = await fetch(`${baseUrl}${path}`, { headers });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error || `Download failed (${response.status})`);
   }
 
   const blob = await response.blob();
-
-  // On Android WebView / mobile browsers, Web Share with File gives reliable native save/share
-  const isCapacitorNative =
-    typeof window !== 'undefined' &&
-    Boolean(window.Capacitor?.isNativePlatform?.());
-  if (isCapacitorNative && typeof navigator !== 'undefined' && navigator.canShare) {
-    try {
-      const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
-      if (navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: filename });
-        return;
-      }
-    } catch {
-      // Fallback to standard blob anchor download
-    }
-  }
-
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  setTimeout(() => URL.revokeObjectURL(url), 2500);
 }
 
 export async function apiUpload(path, formData) {

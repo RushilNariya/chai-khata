@@ -87,6 +87,7 @@ export function AnalyticsPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState('');
+  const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const syncVersionRef = useRef(null);
 
@@ -143,32 +144,29 @@ export function AnalyticsPage() {
 
   const handleExport = async (kind) => {
     setError('');
+    setFeedback('');
     setDownloading(kind);
     try {
       const qs = buildQueryString();
       const memberPart = safeFilePart(data?.member?.member?.name);
       const tag = data?.range?.fileTag || 'Report';
+      let filename = '';
 
       if (kind === 'my-pdf') {
-        await apiDownload(
-          `/analytics/export/my.pdf?${qs}`,
-          `Chai-Khata-${memberPart}-${tag}-Report.pdf`
-        );
+        filename = `Chai-Khata-${memberPart}-${tag}-Report.pdf`;
+        await apiDownload(`/analytics/export/my.pdf?${qs}`, filename);
       } else if (kind === 'my-xlsx') {
-        await apiDownload(
-          `/analytics/export/my.xlsx?${qs}`,
-          `Chai-Khata-${memberPart}-${tag}-Report.xlsx`
-        );
+        filename = `Chai-Khata-${memberPart}-${tag}-Report.xlsx`;
+        await apiDownload(`/analytics/export/my.xlsx?${qs}`, filename);
       } else if (kind === 'group-pdf') {
-        await apiDownload(
-          `/analytics/export/group.pdf?${qs}`,
-          `Chai-Khata-Group-${tag}-Report.pdf`
-        );
+        filename = `Chai-Khata-Group-${tag}-Report.pdf`;
+        await apiDownload(`/analytics/export/group.pdf?${qs}`, filename);
       } else if (kind === 'group-xlsx') {
-        await apiDownload(
-          `/analytics/export/group.xlsx?${qs}`,
-          `Chai-Khata-Group-${tag}-Report.xlsx`
-        );
+        filename = `Chai-Khata-Group-${tag}-Report.xlsx`;
+        await apiDownload(`/analytics/export/group.xlsx?${qs}`, filename);
+      }
+      if (filename) {
+        setFeedback(`Downloaded ${filename}`);
       }
     } catch (err) {
       setError(err.message || 'Failed to export report');
@@ -266,6 +264,7 @@ export function AnalyticsPage() {
       </Card>
 
       {error && <Alert type="error">{error}</Alert>}
+      {feedback && <Alert type="success">{feedback}</Alert>}
 
       {/* Export Center */}
       <Card

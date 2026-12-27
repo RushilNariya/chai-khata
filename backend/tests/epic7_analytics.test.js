@@ -175,4 +175,22 @@ test('Member and Group PDF and Excel exports return valid files matching dashboa
   assert.ok(groupWb.getWorksheet('Daily Summary'));
   assert.ok(groupWb.getWorksheet('Complete Order History'));
   assert.equal(groupWb.getWorksheet('Complete Order History').rowCount, 3); // 1 header + 2 accepted orders
+
+  // Short-lived download token flow (used by Android APK native Download Manager)
+  const badDl = await request('GET', '/api/analytics/export/group.pdf?range=last7&dl_token=invalid', null, null, true);
+  assert.equal(badDl.status, 401);
+
+  const tokRes = await request('POST', '/api/analytics/export-token', {}, tokens.rushil);
+  assert.equal(tokRes.status, 200);
+  assert.ok(tokRes.data.downloadToken);
+
+  const dlPdf = await request(
+    'GET',
+    `/api/analytics/export/group.pdf?range=last7&dl_token=${encodeURIComponent(tokRes.data.downloadToken)}`,
+    null,
+    null,
+    true
+  );
+  assert.equal(dlPdf.status, 200);
+  assert.equal(dlPdf.buffer.subarray(0, 4).toString('utf8'), '%PDF');
 });
