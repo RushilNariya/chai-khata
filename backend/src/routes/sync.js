@@ -1,7 +1,11 @@
 const express = require('express');
 const db = require('../db');
 const { authenticateJWT } = require('../middleware/auth');
-const { registerDeviceToken, unregisterDeviceToken } = require('../services/pushNotifications');
+const {
+  registerDeviceToken,
+  unregisterDeviceToken,
+  getFcmStatus,
+} = require('../services/pushNotifications');
 
 const router = express.Router();
 
@@ -187,6 +191,27 @@ router.delete('/push-token', async (req, res, next) => {
       await unregisterDeviceToken({ memberId: req.user.id, token: token.trim() });
     }
     return res.json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * GET /api/sync/push-status
+ * Diagnostic endpoint to verify FCM initialization and registered device count for the user.
+ */
+router.get('/push-status', async (req, res, next) => {
+  try {
+    const status = getFcmStatus();
+    const myTokens = await db.get(
+      'SELECT COUNT(*) AS count FROM fcm_device_tokens WHERE member_id = ?',
+      [req.user.id]
+    );
+    return res.json({
+      fcmConfigured: status.fcmConfigured,
+      initError: status.fcmConfigured ? null : status.initError,
+      myRegisteredDevices: Number(myTokens?.count || 0),
+    });
   } catch (err) {
     return next(err);
   }

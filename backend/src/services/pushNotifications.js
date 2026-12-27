@@ -1,7 +1,10 @@
+const { initializeApp, getApps, cert } = require('firebase-admin/app');
+const { getMessaging: getFirebaseMessaging } = require('firebase-admin/messaging');
 const db = require('../db');
 
-let firebaseAdmin = null;
+let messagingInstance = null;
 let initAttempted = false;
+let initError = null;
 
 function getMessaging() {
   if (!initAttempted) {
@@ -9,26 +12,41 @@ function getMessaging() {
     const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
     if (raw && raw.trim()) {
       try {
-        const admin = require('firebase-admin');
         let serviceAccount;
         try {
           serviceAccount = JSON.parse(raw);
         } catch {
           serviceAccount = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
         }
-        if (!admin.apps.length) {
-          admin.initializeApp({
-            credential: admin.credential.cert(serviceAccount),
-          });
-        }
-        firebaseAdmin = admin;
+        const app =
+          getApps().length > 0
+            ? getApps()[0]
+            : initializeApp({
+                credential: cert(serviceAccount),
+              });
+        messagingInstance = getFirebaseMessaging(app);
+        initError = null;
+        console.log(
+          `[FCM] Initialized firebase-admin successfully (project: ${serviceAccount.project_id || 'unknown'})`
+        );
       } catch (err) {
+        initError = err.message;
         console.error('[FCM] Failed to initialize firebase-admin:', err.message);
-        firebaseAdmin = null;
+        messagingInstance = null;
       }
+    } else {
+      initError = 'FIREBASE_SERVICE_ACCOUNT not set';
     }
   }
-  return firebaseAdmin ? firebaseAdmin.messaging() : null;
+  return messagingInstance;
+}
+
+function getFcmStatus() {
+  const messaging = getMessaging();
+  return {
+    fcmConfigured: Boolean(messaging),
+    initError,
+  };
 }
 
 async function registerDeviceToken({ memberId, familyId = 1, token, platform = 'android' }) {
@@ -59,6 +77,9 @@ async function registerDeviceToken({ memberId, familyId = 1, token, platform = '
       [memberId, familyId, cleanToken, cleanPlatform]
     );
   }
+  console.log(
+    `[FCM] Registered device token for member=${memberId} family=${familyId} platform=${cleanPlatform} tokenPrefix=${cleanToken.slice(0, 12)}...`
+  );
   return { ok: true };
 }
 
@@ -69,13 +90,22 @@ async function unregisterDeviceToken({ memberId, token }) {
     'DELETE FROM fcm_device_tokens WHERE token = ? AND member_id = ?',
     [cleanToken, memberId]
   );
+  console.log(
+    `[FCM] Unregistered device token for member=${memberId} tokenPrefix=${cleanToken.slice(0, 12)}...`
+  );
   return { ok: true };
 }
 
 async function sendToTokens(tokens, { title, body, data = {} }) {
-  if (!tokens || !tokens.length) return { sent: 0, skipped: true };
+  if (!tokens || !tokens.length) {
+    console.log(`[FCM] No device tokens found for "${title}" — skipped`);
+    return { sent: 0, skipped: true, reason: 'no_tokens' };
+  }
   const messaging = getMessaging();
-  if (!messaging) return { sent: 0, skipped: true, reason: 'fcm_not_configured' };
+  if (!messaging) {
+    console.log(`[FCM] Messaging not configured (${initError}) for "${title}" — skipped`);
+    return { sent: 0, skipped: true, reason: 'fcm_not_configured' };
+  }
 
   const stringData = {};
   for (const [k, v] of Object.entries(data || {})) {
@@ -94,6 +124,7 @@ async function sendToTokens(tokens, { title, body, data = {} }) {
       data: stringData,
       android: {
         priority: 'high',
+        ttl: 86400 * 1000,
         notification: {
           channelId: 'chai_khata_alerts',
           sound: 'default',
@@ -103,11 +134,14 @@ async function sendToTokens(tokens, { title, body, data = {} }) {
       },
     });
 
-    // Prune invalid/unregistered tokens
     const invalidTokens = [];
+    const messageIds = [];
     response.responses.forEach((r, idx) => {
-      if (!r.success && r.error) {
+      if (r.success) {
+        messageIds.push(r.messageId);
+      } else if (r.error) {
         const code = r.error.code || '';
+        console.error(`[FCM] Delivery error for token[${idx}] code=${code}: ${r.error.message}`);
         if (
           code === 'messaging/registration-token-not-registered' ||
           code === 'messaging/invalid-registration-token'
@@ -117,12 +151,17 @@ async function sendToTokens(tokens, { title, body, data = {} }) {
       }
     });
 
+    console.log(
+      `[FCM] Sent "${title}" -> success=${response.successCount}/${tokens.length} failure=${response.failureCount} messageIds=${JSON.stringify(messageIds)}`
+    );
+
     if (invalidTokens.length) {
       const placeholders = invalidTokens.map(() => '?').join(',');
       await db.run(`DELETE FROM fcm_device_tokens WHERE token IN (${placeholders})`, invalidTokens);
+      console.log(`[FCM] Pruned ${invalidTokens.length} invalid/expired token(s)`);
     }
 
-    return { sent: response.successCount, failed: response.failureCount };
+    return { sent: response.successCount, failed: response.failureCount, messageIds };
   } catch (err) {
     console.error('[FCM] Push send error:', err.message);
     return { sent: 0, error: err.message };
@@ -165,4 +204,5 @@ module.exports = {
   unregisterDeviceToken,
   sendPushToAdmins,
   sendPushToMember,
+  getFcmStatus,
 };

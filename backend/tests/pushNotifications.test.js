@@ -121,6 +121,20 @@ test('POST and DELETE /api/sync/push-token register and unregister FCM device to
   );
   assert.equal(adminReg.status, 200);
 
+  // Multiple devices per account: register a second device token for admin
+  const secondToken = 'fcm_test_device_token_2_9876543210_xyz';
+  const adminReg2 = await request(
+    'POST',
+    '/api/sync/push-token',
+    { token: secondToken, platform: 'android' },
+    adminToken
+  );
+  assert.equal(adminReg2.status, 200);
+
+  const statusRes = await request('GET', '/api/sync/push-status', null, adminToken);
+  assert.equal(statusRes.status, 200);
+  assert.equal(statusRes.data.myRegisteredDevices, 2);
+
   // Gracefully no-ops when FIREBASE_SERVICE_ACCOUNT is unset
   const adminPush = await sendPushToAdmins(1, { title: 'Test', body: 'Hello Admin' });
   assert.equal(adminPush.skipped, true);
@@ -138,4 +152,11 @@ test('POST and DELETE /api/sync/push-token register and unregister FCM device to
 
   const deletedRow = await db.get('SELECT * FROM fcm_device_tokens WHERE token = ?', [sampleToken]);
   assert.equal(deletedRow, null);
+
+  // Second device remains registered
+  const statusAfter = await request('GET', '/api/sync/push-token', null, adminToken);
+  const statusAfter2 = await request('GET', '/api/sync/push-status', null, adminToken);
+  assert.equal(statusAfter2.data.myRegisteredDevices, 1);
+
+  await request('DELETE', '/api/sync/push-token', { token: secondToken }, adminToken);
 });

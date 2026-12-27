@@ -263,3 +263,25 @@
   - `viewport-fit=cover`, `env(safe-area-inset-top)` / `env(safe-area-inset-bottom)` padding on header, main scroll container, and bottom navigation dock.
   - Mobile-first stacked card layouts (`md:hidden`) alongside desktop tables (`hidden md:block`) across `MemberDashboard`, `AdminDashboard`, `AdminFinancePage`, and `AnalyticsPage`.
 - **Verification:** 36/36 backend tests passing (`epic7_analytics.test.js` added), frontend production build passing, signed Android release APK rebuilt.
+
+---
+
+## FCM Push Notifications & Terminated-State Fix (2026-12-27)
+
+### Root Cause Diagnosis
+- Live Render runtime logs (`chai-khata-api`) revealed:
+  `[FCM] Failed to initialize firebase-admin: Cannot read properties of undefined (reading 'length')`
+- **Cause 1 (Backend):** `firebase-admin` v13 does not expose `admin.apps` on the default `require('firebase-admin')` export (`admin.apps === undefined`), causing `initializeApp()` to fail silently on Render. As a result, only foreground/recent-background `LocalNotifications` polling fired while the WebView was alive; when the app was fully closed, no FCM push was ever sent.
+- **Cause 2 (Frontend Android):** `AppLayout.jsx` requested `LocalNotifications.requestPermissions()` and `PushNotifications.requestPermissions()` concurrently on Android 13+, and included `onTabChange` in the `useEffect` dependency array causing listener re-registration on re-renders.
+
+### Fixes Implemented
+- Switched `backend/src/services/pushNotifications.js` to modular `firebase-admin/app` (`getApps`, `initializeApp`, `cert`) and `firebase-admin/messaging` (`getMessaging`), added high-priority Android `notification` + `data` payload (`channelId: 'chai_khata_alerts'`, `ttl: 86400000`), and added `[FCM]` diagnostic logging for initialization, token registration, message IDs, and delivery/token errors.
+- Added `GET /api/sync/push-status` in `backend/src/routes/sync.js` for live verification of `fcmConfigured` and registered device count.
+- Updated `frontend/src/components/layout/AppLayout.jsx` to request `PushNotifications` permission cleanly, create the `chai_khata_alerts` channel via `PushNotifications.createChannel`, log `registrationError`, and avoid duplicate `LocalNotifications` when `document.hidden` is true.
+- Expanded `backend/tests/pushNotifications.test.js` to test multi-device registration per account and `/api/sync/push-status`.
+
+### Verification
+- Backend unit tests: 40/40 passing (`npm test`).
+- Frontend production build & Capacitor sync: `vite build` + `npx cap sync android` passed.
+- Signed release APK rebuilt and verified with `apksigner`.
+- Note: No physical Android device was attached via USB (`adb devices` empty) in this build environment; terminated-state delivery must be confirmed on the user's phone after installing the new APK.

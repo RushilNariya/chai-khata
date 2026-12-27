@@ -30,6 +30,8 @@ export function AppLayout({ activeTab, onTabChange, children }) {
   const seenIdsRef = useRef(new Set());
   const initializedRef = useRef(false);
   const toastTimerRef = useRef(null);
+  const onTabChangeRef = useRef(onTabChange);
+  onTabChangeRef.current = onTabChange;
 
   const loadNotifications = useCallback(async () => {
     try {
@@ -56,18 +58,20 @@ export function AppLayout({ activeTab, onTabChange, children }) {
         toastTimerRef.current = setTimeout(() => setToastEvent(null), 5000);
 
         if (Capacitor.isNativePlatform()) {
-          try {
-            await LocalNotifications.schedule({
-              notifications: fresh.map((ev, idx) => ({
-                id: (Date.now() % 100000000) + idx,
-                title: `Chai Khata · ${ev.title}`,
-                body: ev.body,
-                channelId: 'chai_khata_alerts',
-                smallIcon: 'ic_launcher',
-              })),
-            });
-          } catch {
-            // Ignore native notification errors
+          if (!document.hidden) {
+            try {
+              await LocalNotifications.schedule({
+                notifications: fresh.map((ev, idx) => ({
+                  id: (Date.now() % 100000000) + idx,
+                  title: `Chai Khata · ${ev.title}`,
+                  body: ev.body,
+                  channelId: 'chai_khata_alerts',
+                  smallIcon: 'ic_launcher',
+                })),
+              });
+            } catch {
+              // Ignore native notification errors
+            }
           }
         } else if (
           typeof Notification !== 'undefined' &&
@@ -92,10 +96,10 @@ export function AppLayout({ activeTab, onTabChange, children }) {
     const isNative = Capacitor.isNativePlatform();
     const pushListeners = [];
 
-    if (isNative) {
-      LocalNotifications.requestPermissions()
-        .then(() =>
-          LocalNotifications.createChannel({
+    if (isNative && user?.id) {
+      const setupPush = async () => {
+        try {
+          await PushNotifications.createChannel({
             id: 'chai_khata_alerts',
             name: 'Chai Khata Alerts',
             description: 'Orders, approvals, payments, and PIN reset alerts',
@@ -103,20 +107,20 @@ export function AppLayout({ activeTab, onTabChange, children }) {
             visibility: 1,
             sound: 'default',
             vibration: true,
-          })
-        )
-        .catch(() => {});
+          }).catch(() => {});
 
-      const setupPush = async () => {
-        try {
           let perm = await PushNotifications.checkPermissions();
-          if (perm.receive === 'prompt') {
+          if (perm.receive !== 'granted' && perm.receive !== 'denied') {
             perm = await PushNotifications.requestPermissions();
           }
-          if (perm.receive !== 'granted') return;
+          if (perm.receive !== 'granted') {
+            console.warn('[FCM] Notification permission not granted:', perm.receive);
+            return;
+          }
 
           const regListener = await PushNotifications.addListener('registration', async (token) => {
             try {
+              console.log('[FCM] Token received:', token.value.slice(0, 12) + '...');
               localStorage.setItem('ck_fcm_token', token.value);
               await apiRequest('/sync/push-token', {
                 method: 'POST',
@@ -125,15 +129,21 @@ export function AppLayout({ activeTab, onTabChange, children }) {
                   platform: Capacitor.getPlatform(),
                 }),
               });
-            } catch {
-              // Ignore transient registration sync errors
+            } catch (err) {
+              console.error('[FCM] Failed to register token with backend:', err?.message || err);
             }
           });
           pushListeners.push(regListener);
 
+          const errListener = await PushNotifications.addListener('registrationError', (err) => {
+            console.error('[FCM] Registration error:', JSON.stringify(err));
+          });
+          pushListeners.push(errListener);
+
           const fgListener = await PushNotifications.addListener(
             'pushNotificationReceived',
             (notif) => {
+              console.log('[FCM] Foreground notification received:', notif?.title);
               setToastEvent({
                 id: `fcm-${Date.now()}`,
                 title: notif.title || 'Chai Khata',
@@ -151,10 +161,10 @@ export function AppLayout({ activeTab, onTabChange, children }) {
             'pushNotificationActionPerformed',
             (action) => {
               const route = action?.notification?.data?.route || '';
-              if (route.includes('khata') && onTabChange) {
-                onTabChange('khata');
-              } else if (onTabChange) {
-                onTabChange('dashboard');
+              if (route.includes('khata') && onTabChangeRef.current) {
+                onTabChangeRef.current('khata');
+              } else if (onTabChangeRef.current) {
+                onTabChangeRef.current('dashboard');
               }
               loadNotifications();
             }
@@ -162,8 +172,8 @@ export function AppLayout({ activeTab, onTabChange, children }) {
           pushListeners.push(tapListener);
 
           await PushNotifications.register();
-        } catch {
-          // Ignore push setup errors on unsupported environments
+        } catch (err) {
+          console.error('[FCM] setupPush error:', err?.message || err);
         }
       };
 
@@ -198,7 +208,7 @@ export function AppLayout({ activeTab, onTabChange, children }) {
         }
       }
     };
-  }, [user?.id, loadNotifications, onTabChange]);
+  }, [user?.id, loadNotifications]);
 
   const requestBrowserNotif = async () => {
     if (typeof Notification === 'undefined') return;
