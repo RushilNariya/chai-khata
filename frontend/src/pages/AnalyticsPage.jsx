@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { apiDownload, apiRequest } from '../api/client';
-import { getTodayIST } from '../utils/date';
+import { formatTimeIST, getTodayIST } from '../utils/date';
 import { Alert, Badge, Button, Card, Spinner } from '../components/ui/CommonUI';
 
 const DATE_PRESETS = [
@@ -434,6 +434,7 @@ export function AnalyticsPage() {
                             </span>
                             <span className="font-mono text-xs text-[#748197]">
                               {o.order_date}
+                              {o.created_at ? ` · ${formatTimeIST(o.created_at)}` : ''}
                             </span>
                             <Badge tone={tone}>{o.status}</Badge>
                           </div>
@@ -478,7 +479,12 @@ export function AnalyticsPage() {
                               #{String(o.id).padStart(3, '0')}
                             </td>
                             <td className="py-2.5 pr-3 font-mono text-xs text-[#17263B]">
-                              {o.order_date}
+                              <span>{o.order_date}</span>
+                              {o.created_at && (
+                                <span className="block text-[11px] text-[#748197]">
+                                  {formatTimeIST(o.created_at)}
+                                </span>
+                              )}
                             </td>
                             <td className="py-2.5 pr-3 text-[#17263B]">
                               {o.tea_price > 0 ? `₹${o.tea_price}` : 'None'}

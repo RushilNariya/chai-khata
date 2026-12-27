@@ -9,6 +9,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
+import { formatTimeIST } from '../utils/date';
 import { Button, Card, Spinner, Alert, Badge } from '../components/ui/CommonUI';
 
 const TEA_OPTIONS = [
@@ -465,6 +466,7 @@ export function MemberDashboard() {
                     </p>
                     <p className="text-xs text-[#748197]">
                       Total: <strong className="text-[#142B4A]">₹{ord.total_amount}</strong>
+                      {ord.created_at ? ` · ${formatTimeIST(ord.created_at)}` : ''}
                     </p>
                   </div>
                 </div>
@@ -514,6 +516,7 @@ export function MemberDashboard() {
                         </span>
                         <span className="font-mono text-xs text-[#748197]">
                           {ord.order_date}
+                          {ord.created_at ? ` · ${formatTimeIST(ord.created_at)}` : ''}
                         </span>
                         <Badge tone={tone}>{ord.status}</Badge>
                       </div>
@@ -558,7 +561,12 @@ export function MemberDashboard() {
                           #{String(ord.id).padStart(3, '0')}
                         </td>
                         <td className="py-2.5 pr-3 font-mono text-xs text-[#17263B]">
-                          {ord.order_date}
+                          <span>{ord.order_date}</span>
+                          {ord.created_at && (
+                            <span className="block text-[11px] text-[#748197]">
+                              {formatTimeIST(ord.created_at)}
+                            </span>
+                          )}
                         </td>
                         <td className="py-2.5 pr-3 text-[#17263B]">
                           {ord.tea_price > 0 ? `₹${ord.tea_price}` : 'None'}

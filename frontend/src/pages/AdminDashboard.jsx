@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, CheckCheck, Coffee, RefreshCw, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
-import { getTodayIST } from '../utils/date';
+import { formatTimeIST, getTodayIST } from '../utils/date';
 import { Alert, Button, Card, Spinner } from '../components/ui/CommonUI';
 
 function computeAcceptedSummary(orders) {
@@ -300,6 +300,11 @@ export function AdminDashboard() {
                       <span className="font-semibold text-sm text-[#17263B]">
                         {o.member_name}
                       </span>
+                      {o.created_at && (
+                        <span className="ml-2 text-[11px] text-[#748197]">
+                          {formatTimeIST(o.created_at)}
+                        </span>
+                      )}
                     </div>
                     <span className="font-bold text-sm text-[#142B4A] tabular-nums">
                       ₹{o.total_amount}
@@ -351,7 +356,12 @@ export function AdminDashboard() {
                         #{String(o.id).padStart(3, '0')}
                       </td>
                       <td className="py-3 pr-3 font-semibold text-[#17263B]">
-                        {o.member_name}
+                        <span>{o.member_name}</span>
+                        {o.created_at && (
+                          <span className="block text-[11px] font-normal text-[#748197]">
+                            {formatTimeIST(o.created_at)}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 pr-3 text-[#17263B]">
                         {o.tea_price > 0 ? `₹${o.tea_price}` : 'None'}
@@ -425,6 +435,11 @@ export function AdminDashboard() {
                       <span className="font-semibold text-sm text-[#17263B] truncate">
                         {o.member_name}
                       </span>
+                      {o.created_at && (
+                        <span className="text-[11px] text-[#748197] shrink-0">
+                          {formatTimeIST(o.created_at)}
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-[#748197] mt-0.5">
                       {o.tea_price > 0 ? `₹${o.tea_price} Tea` : 'No Tea'} · Gathiya {o.gathiya_qty} · Wafers {o.wafers_qty}
@@ -467,7 +482,12 @@ export function AdminDashboard() {
                         #{String(o.id).padStart(3, '0')}
                       </td>
                       <td className="py-2.5 pr-3 font-semibold text-[#17263B]">
-                        {o.member_name}
+                        <span>{o.member_name}</span>
+                        {o.created_at && (
+                          <span className="block text-[11px] font-normal text-[#748197]">
+                            {formatTimeIST(o.created_at)}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 pr-3 text-[#17263B]">
                         {o.tea_price > 0 ? `₹${o.tea_price}` : 'None'}
