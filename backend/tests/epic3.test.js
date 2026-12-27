@@ -331,4 +331,13 @@ test('Hybrid Yes I Paid -> Admin Verify Paid resets member balance to 0 and pres
   assert.equal(editPay.data.payment.amount, 25);
   assert.ok(editPay.data.payment.updated_at);
   assert.equal(editPay.data.shopkeeper.pendingAmount, 20);
+
+  const delPay = await request(
+    'DELETE',
+    `/api/khata/admin/payments/${paymentId}`,
+    null,
+    tokens.prince
+  );
+  assert.equal(delPay.status, 200);
+  assert.equal(delPay.data.shopkeeper.pendingAmount, 45);
 });

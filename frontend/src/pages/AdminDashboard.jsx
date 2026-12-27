@@ -4,17 +4,66 @@ import { apiRequest } from '../api/client';
 import { formatTimeIST, getTodayIST } from '../utils/date';
 import { Alert, Button, Card, Spinner } from '../components/ui/CommonUI';
 
-function computeAcceptedSummary(orders) {
-  const accepted = orders.filter((o) => o.status === 'accepted');
+function summarizeOrders(list) {
   return {
-    orderCount: accepted.length,
-    tea10Count: accepted.filter((o) => o.tea_price === 10).length,
-    tea15Count: accepted.filter((o) => o.tea_price === 15).length,
-    tea20Count: accepted.filter((o) => o.tea_price === 20).length,
-    gathiyaPackets: accepted.reduce((s, o) => s + Number(o.gathiya_qty), 0),
-    wafersPackets: accepted.reduce((s, o) => s + Number(o.wafers_qty), 0),
-    totalAmount: accepted.reduce((s, o) => s + Number(o.total_amount), 0),
+    orderCount: list.length,
+    tea10Count: list.filter((o) => o.tea_price === 10).length,
+    tea15Count: list.filter((o) => o.tea_price === 15).length,
+    tea20Count: list.filter((o) => o.tea_price === 20).length,
+    gathiyaPackets: list.reduce((s, o) => s + Number(o.gathiya_qty), 0),
+    wafersPackets: list.reduce((s, o) => s + Number(o.wafers_qty), 0),
+    totalAmount: list.reduce((s, o) => s + Number(o.total_amount), 0),
   };
+}
+
+function computeAcceptedSummary(orders) {
+  return summarizeOrders(orders.filter((o) => o.status === 'accepted'));
+}
+
+function MobileOrderSummaryBox({ label, summary, tone = 'success' }) {
+  const accentColor = tone === 'warning' ? 'text-[#D99A35]' : 'text-[#269B70]';
+  const boxBg =
+    tone === 'warning'
+      ? 'bg-[#D99A35]/8 border-[#D99A35]/28'
+      : 'bg-[#DCE8F5]/45 border-[#DCE8F5]';
+  return (
+    <div className={`p-3.5 rounded-xl border ${boxBg} space-y-2.5`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[#142B4A]">
+          {label} ({summary.orderCount} orders)
+        </span>
+        <span className={`text-base font-bold tabular-nums ${accentColor}`}>
+          ₹{summary.totalAmount}
+        </span>
+      </div>
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <div className="p-2 rounded-lg bg-white/85 border border-[#E4EAF2]">
+          <span className="block text-[10px] text-[#748197]">₹10 Tea</span>
+          <span className="text-sm font-bold text-[#142B4A] tabular-nums">{summary.tea10Count}</span>
+        </div>
+        <div className="p-2 rounded-lg bg-white/85 border border-[#E4EAF2]">
+          <span className="block text-[10px] text-[#748197]">₹15 Tea</span>
+          <span className="text-sm font-bold text-[#142B4A] tabular-nums">{summary.tea15Count}</span>
+        </div>
+        <div className="p-2 rounded-lg bg-white/85 border border-[#E4EAF2]">
+          <span className="block text-[10px] text-[#748197]">₹20 Tea</span>
+          <span className="text-sm font-bold text-[#142B4A] tabular-nums">{summary.tea20Count}</span>
+        </div>
+        <div className="p-2 rounded-lg bg-white/85 border border-[#E4EAF2]">
+          <span className="block text-[10px] text-[#748197]">Gathiya</span>
+          <span className="text-sm font-bold text-[#142B4A] tabular-nums">{summary.gathiyaPackets} pkt</span>
+        </div>
+        <div className="p-2 rounded-lg bg-white/85 border border-[#E4EAF2]">
+          <span className="block text-[10px] text-[#748197]">Wafers</span>
+          <span className="text-sm font-bold text-[#142B4A] tabular-nums">{summary.wafersPackets} pkt</span>
+        </div>
+        <div className="p-2 rounded-lg bg-white/85 border border-[#E4EAF2]">
+          <span className="block text-[10px] text-[#748197]">Total</span>
+          <span className={`text-sm font-bold tabular-nums ${accentColor}`}>₹{summary.totalAmount}</span>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function AdminDashboard() {
@@ -171,6 +220,10 @@ export function AdminDashboard() {
   const pendingOrders = useMemo(
     () => orders.filter((o) => o.status === 'pending'),
     [orders]
+  );
+  const pendingGt = useMemo(
+    () => summarizeOrders(pendingOrders),
+    [pendingOrders]
   );
   const acceptedOrders = useMemo(
     () => orders.filter((o) => o.status === 'accepted'),
@@ -334,6 +387,11 @@ export function AdminDashboard() {
                   </div>
                 </div>
               ))}
+              <MobileOrderSummaryBox
+                label="Pending Summary (GT)"
+                summary={pendingGt}
+                tone="warning"
+              />
             </div>
 
             <div className="hidden md:block overflow-x-auto">
@@ -393,6 +451,25 @@ export function AdminDashboard() {
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-[#D99A35]/30 bg-[#D99A35]/6 font-bold text-[#142B4A]">
+                    <td className="py-3 pr-3 text-xs uppercase tracking-wider text-[#D99A35]">
+                      GT
+                    </td>
+                    <td className="py-3 pr-3 text-xs text-[#748197]">
+                      {pendingGt.orderCount} pending
+                    </td>
+                    <td className="py-3 pr-3 text-xs text-[#17263B]">
+                      ₹10:{pendingGt.tea10Count} &middot; ₹15:{pendingGt.tea15Count} &middot; ₹20:{pendingGt.tea20Count}
+                    </td>
+                    <td className="py-3 pr-3 tabular-nums">{pendingGt.gathiyaPackets}</td>
+                    <td className="py-3 pr-3 tabular-nums">{pendingGt.wafersPackets}</td>
+                    <td className="py-3 pr-3 text-base text-[#D99A35] tabular-nums">
+                      ₹{pendingGt.totalAmount}
+                    </td>
+                    <td />
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </>
@@ -450,17 +527,11 @@ export function AdminDashboard() {
                   </span>
                 </div>
               ))}
-              <div className="p-3.5 rounded-xl bg-[#DCE8F5]/55 border border-[#DCE8F5] flex items-center justify-between gap-3">
-                <div className="text-xs text-[#142B4A]">
-                  <span className="font-bold uppercase tracking-wider mr-2">GT</span>
-                  <span>
-                    {gt.orderCount} orders · ₹10:{gt.tea10Count} ₹15:{gt.tea15Count} ₹20:{gt.tea20Count} · G:{gt.gathiyaPackets} · W:{gt.wafersPackets}
-                  </span>
-                </div>
-                <span className="font-bold text-base text-[#269B70] tabular-nums shrink-0">
-                  ₹{gt.totalAmount}
-                </span>
-              </div>
+              <MobileOrderSummaryBox
+                label="Accepted Summary (GT)"
+                summary={gt}
+                tone="success"
+              />
             </div>
 
             <div className="hidden md:block overflow-x-auto">

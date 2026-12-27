@@ -545,6 +545,71 @@ router.put('/admin/payments/:id', requireRole('admin'), async (req, res, next) =
 });
 
 /**
+ * DELETE /api/khata/admin/payments/:id
+ * Delete a shopkeeper payment record and recalculate remaining balance.
+ */
+router.delete('/admin/payments/:id', requireRole('admin'), async (req, res, next) => {
+  try {
+    const familyId = req.user.familyId;
+    const paymentId = Number(req.params.id);
+    if (!Number.isInteger(paymentId) || paymentId <= 0) {
+      return res.status(400).json({ error: 'Invalid payment ID' });
+    }
+
+    const result = await db.transaction(async (tx) => {
+      const existing = await tx.get(
+        'SELECT * FROM shopkeeper_payments WHERE id = ? AND family_id = ?',
+        [paymentId, familyId]
+      );
+      if (!existing) {
+        return { status: 404, body: { error: 'Payment record not found' } };
+      }
+
+      await tx.run('DELETE FROM shopkeeper_payments WHERE id = ? AND family_id = ?', [
+        paymentId,
+        familyId,
+      ]);
+
+      const [skRow, billRow, paidRow] = await Promise.all([
+        tx.get('SELECT opening_balance FROM shopkeeper_settings WHERE family_id = ? LIMIT 1', [
+          familyId,
+        ]),
+        tx.get('SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE family_id = ?', [
+          familyId,
+        ]),
+        tx.get(
+          'SELECT COALESCE(SUM(amount), 0) AS total FROM shopkeeper_payments WHERE family_id = ?',
+          [familyId]
+        ),
+      ]);
+
+      await bumpFamilySyncVersion(tx, familyId);
+
+      const totalBill = Number(skRow?.opening_balance || 0) + Number(billRow?.total || 0);
+      const totalPaid = Number(paidRow?.total || 0);
+      return {
+        status: 200,
+        body: {
+          message: `Deleted ₹${existing.amount} payment record`,
+          shopkeeper: {
+            totalBill,
+            totalPaid,
+            pendingAmount: totalBill - totalPaid,
+          },
+        },
+      };
+    });
+
+    if (result.status === 200) {
+      triggerBackgroundSync();
+    }
+    return res.status(result.status).json(result.body);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
  * PUT /api/khata/admin/upi
  * Save Admin UPI ID for member Google Pay / UPI settlements (requires Admin PIN)
  */
