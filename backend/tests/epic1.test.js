@@ -226,3 +226,55 @@ test('JWT persists across server restart against the same database', async () =>
   assert.equal(meRes.status, 200);
   assert.equal(meRes.data.member.username, 'jainik');
 });
+
+test('Forgot PIN request requires Admin approval before member can set a new PIN', async () => {
+  // Member cannot reset without approval
+  const blockedReset = await request('POST', '/api/auth/forgot-pin/reset', {
+    username: 'rushil',
+    newPin: '7890',
+  });
+  assert.equal(blockedReset.status, 403);
+
+  // Member submits Forgot PIN
+  const reqRes = await request('POST', '/api/auth/forgot-pin', {
+    username: 'rushil',
+  });
+  assert.equal(reqRes.status, 201);
+  assert.equal(reqRes.data.status, 'pending');
+
+  const statusPending = await request('GET', '/api/auth/forgot-pin-status?username=rushil');
+  assert.equal(statusPending.data.status, 'pending');
+
+  // Admin sees and approves the request
+  const adminLogin = await request('POST', '/api/auth/login', {
+    username: 'prince',
+    pin: '1234',
+  });
+  const listRes = await request('GET', '/api/admin/pin-resets', null, adminLogin.data.token);
+  assert.equal(listRes.status, 200);
+  assert.equal(listRes.data.requests.length, 1);
+
+  const approveRes = await request(
+    'POST',
+    `/api/admin/pin-resets/${listRes.data.requests[0].id}/approve`,
+    {},
+    adminLogin.data.token
+  );
+  assert.equal(approveRes.status, 200);
+
+  const statusApproved = await request('GET', '/api/auth/forgot-pin-status?username=rushil');
+  assert.equal(statusApproved.data.status, 'approved');
+
+  // Member sets new PIN and logs in with it
+  const resetRes = await request('POST', '/api/auth/forgot-pin/reset', {
+    username: 'rushil',
+    newPin: '7890',
+  });
+  assert.equal(resetRes.status, 200);
+
+  const newLogin = await request('POST', '/api/auth/login', {
+    username: 'rushil',
+    pin: '7890',
+  });
+  assert.equal(newLogin.status, 200);
+});

@@ -135,6 +135,38 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    id: '005_pin_reset_requests',
+    up: async () => {
+      if (db.type === 'postgres') {
+        await db.exec(`
+          CREATE TABLE IF NOT EXISTS pin_reset_requests (
+            id SERIAL PRIMARY KEY,
+            family_id INTEGER NOT NULL DEFAULT 1,
+            member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'completed')),
+            reviewed_by INTEGER REFERENCES members(id),
+            reviewed_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+          CREATE INDEX IF NOT EXISTS idx_pin_reset_family_status ON pin_reset_requests (family_id, status);
+        `);
+      } else {
+        await db.exec(`
+          CREATE TABLE IF NOT EXISTS pin_reset_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            family_id INTEGER NOT NULL DEFAULT 1,
+            member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'completed')),
+            reviewed_by INTEGER REFERENCES members(id),
+            reviewed_at TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+          );
+          CREATE INDEX IF NOT EXISTS idx_pin_reset_family_status ON pin_reset_requests (family_id, status);
+        `);
+      }
+    },
+  },
 ];
 
 async function runMigrations() {

@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const db = require('../db');
 const env = require('../config/env');
 const { authenticateJWT } = require('../middleware/auth');
+const { bumpFamilySyncVersion } = require('../utils/syncVersion');
 
 const router = express.Router();
 
@@ -208,6 +209,163 @@ router.put('/change-pin', authenticateJWT, async (req, res, next) => {
     );
 
     return res.json({ message: 'PIN changed successfully' });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/auth/forgot-pin
+ * Member submits a Forgot PIN request for Admin approval.
+ */
+router.post('/forgot-pin', async (req, res, next) => {
+  try {
+    const cleanUsername =
+      typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+    if (!cleanUsername) {
+      return res.status(400).json({ error: 'Account Name is required' });
+    }
+
+    const member = await db.get(
+      `SELECT m.id, m.name, m.is_active, fm.family_id
+       FROM members m
+       JOIN family_members fm ON fm.member_id = m.id
+       WHERE LOWER(m.username) = ?
+       LIMIT 1`,
+      [cleanUsername]
+    );
+    if (!member || !member.is_active) {
+      return res.status(404).json({ error: 'Account not found' });
+    }
+
+    const existing = await db.get(
+      `SELECT id, status
+       FROM pin_reset_requests
+       WHERE family_id = ? AND member_id = ? AND status IN ('pending', 'approved')
+       ORDER BY id DESC
+       LIMIT 1`,
+      [member.family_id, member.id]
+    );
+
+    if (existing) {
+      return res.json({
+        status: existing.status,
+        message:
+          existing.status === 'approved'
+            ? 'Your Forgot PIN request is approved! Set your new PIN below.'
+            : 'Forgot PIN request is already awaiting Admin approval.',
+      });
+    }
+
+    await db.transaction(async (tx) => {
+      await tx.run(
+        `INSERT INTO pin_reset_requests (family_id, member_id, status)
+         VALUES (?, ?, 'pending')`,
+        [member.family_id, member.id]
+      );
+      await bumpFamilySyncVersion(tx, member.family_id);
+    });
+
+    return res.status(201).json({
+      status: 'pending',
+      message: `Forgot PIN request sent to Admin for ${member.name}.`,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * GET /api/auth/forgot-pin-status?username=...
+ * Check whether a member has a pending or admin-approved Forgot PIN request.
+ */
+router.get('/forgot-pin-status', async (req, res, next) => {
+  try {
+    const cleanUsername =
+      typeof req.query.username === 'string' ? req.query.username.trim().toLowerCase() : '';
+    if (!cleanUsername) {
+      return res.json({ status: 'none' });
+    }
+
+    const row = await db.get(
+      `SELECT pr.status
+       FROM pin_reset_requests pr
+       JOIN members m ON m.id = pr.member_id
+       WHERE LOWER(m.username) = ? AND pr.status IN ('pending', 'approved')
+       ORDER BY pr.id DESC
+       LIMIT 1`,
+      [cleanUsername]
+    );
+
+    return res.json({ status: row?.status || 'none' });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/auth/forgot-pin/reset
+ * Complete a PIN reset once Admin has approved the member's Forgot PIN request.
+ */
+router.post('/forgot-pin/reset', async (req, res, next) => {
+  try {
+    const cleanUsername =
+      typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+    const newPin = typeof req.body?.newPin === 'string' ? req.body.newPin.trim() : '';
+
+    if (!cleanUsername) {
+      return res.status(400).json({ error: 'Account Name is required' });
+    }
+    if (!PIN_REGEX.test(newPin)) {
+      return res.status(400).json({ error: 'New PIN must be 4 to 6 digits' });
+    }
+
+    const member = await db.get(
+      `SELECT m.id, m.name, m.is_active, fm.family_id
+       FROM members m
+       JOIN family_members fm ON fm.member_id = m.id
+       WHERE LOWER(m.username) = ?
+       LIMIT 1`,
+      [cleanUsername]
+    );
+    if (!member || !member.is_active) {
+      return res.status(404).json({ error: 'Account not found' });
+    }
+
+    const approved = await db.get(
+      `SELECT id
+       FROM pin_reset_requests
+       WHERE family_id = ? AND member_id = ? AND status = 'approved'
+       ORDER BY id DESC
+       LIMIT 1`,
+      [member.family_id, member.id]
+    );
+    if (!approved) {
+      return res.status(403).json({
+        error: 'Forgot PIN request has not been approved by Admin yet.',
+      });
+    }
+
+    const newPinHash = await bcrypt.hash(newPin, 10);
+    const nowExpr = db.type === 'postgres' ? 'NOW()' : "datetime('now')";
+
+    await db.transaction(async (tx) => {
+      await tx.run(
+        `UPDATE members SET pin_hash = ?, updated_at = ${nowExpr} WHERE id = ?`,
+        [newPinHash, member.id]
+      );
+      await tx.run(
+        `UPDATE pin_reset_requests
+         SET status = 'completed', reviewed_at = ${nowExpr}
+         WHERE family_id = ? AND member_id = ? AND status IN ('pending', 'approved')`,
+        [member.family_id, member.id]
+      );
+      await bumpFamilySyncVersion(tx, member.family_id);
+    });
+
+    return res.json({
+      message: `New PIN set for ${member.name}. Please login with your new PIN.`,
+    });
   } catch (err) {
     return next(err);
   }

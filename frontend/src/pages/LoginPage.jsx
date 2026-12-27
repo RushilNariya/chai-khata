@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Lock, Shield, User } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronDown, KeyRound, Lock, Shield, User } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Alert, Button, Card } from '../components/ui/CommonUI';
@@ -13,7 +13,37 @@ export function LoginPage() {
   const [loadingMembers, setLoadingMembers] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [forgotConfirm, setForgotConfirm] = useState(false);
+  const [forgotStatus, setForgotStatus] = useState('none');
+  const [forgotMsg, setForgotMsg] = useState('');
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [newResetPin, setNewResetPin] = useState('');
+  const [confirmResetPin, setConfirmResetPin] = useState('');
   const dropdownRef = useRef(null);
+
+  const checkForgotStatus = useCallback(async (uname) => {
+    if (!uname) return;
+    try {
+      const res = await apiRequest(
+        `/auth/forgot-pin-status?username=${encodeURIComponent(uname)}`
+      );
+      setForgotStatus(res.status || 'none');
+    } catch {
+      // Ignore transient status check errors
+    }
+  }, []);
+
+  useEffect(() => {
+    checkForgotStatus(selectedUsername);
+  }, [selectedUsername, checkForgotStatus]);
+
+  useEffect(() => {
+    if (forgotStatus !== 'pending') return;
+    const interval = setInterval(() => {
+      if (!document.hidden) checkForgotStatus(selectedUsername);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [forgotStatus, selectedUsername, checkForgotStatus]);
 
   useEffect(() => {
     const onOutside = (e) => {
@@ -67,6 +97,56 @@ export function LoginPage() {
     }
   };
 
+  const handleConfirmForgotPin = async () => {
+    setError('');
+    setForgotMsg('');
+    setForgotBusy(true);
+    try {
+      const res = await apiRequest('/auth/forgot-pin', {
+        method: 'POST',
+        body: JSON.stringify({ username: selectedUsername }),
+      });
+      setForgotConfirm(false);
+      setForgotStatus(res.status || 'pending');
+      setForgotMsg(res.message);
+    } catch (err) {
+      setError(err.message || 'Failed to send Forgot PIN request');
+      setForgotConfirm(false);
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
+  const handleSaveResetPin = async (e) => {
+    e.preventDefault();
+    setError('');
+    setForgotMsg('');
+    if (!/^\d{4,6}$/.test(newResetPin)) {
+      setError('New PIN must be 4 to 6 digits.');
+      return;
+    }
+    if (newResetPin !== confirmResetPin) {
+      setError('New PIN and confirmation do not match.');
+      return;
+    }
+    setForgotBusy(true);
+    try {
+      const res = await apiRequest('/auth/forgot-pin/reset', {
+        method: 'POST',
+        body: JSON.stringify({ username: selectedUsername, newPin: newResetPin }),
+      });
+      setForgotStatus('none');
+      setNewResetPin('');
+      setConfirmResetPin('');
+      setPin('');
+      setForgotMsg(res.message);
+    } catch (err) {
+      setError(err.message || 'Failed to set new PIN');
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
       <div className="w-full max-w-md">
@@ -92,6 +172,7 @@ export function LoginPage() {
         <Card className="lg-3d-card !border-[#DCE8F5]">
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && <Alert type="error">{error}</Alert>}
+            {forgotMsg && <Alert type="success">{forgotMsg}</Alert>}
 
             <div>
               <label
@@ -167,12 +248,24 @@ export function LoginPage() {
             </div>
 
             <div>
-              <label
-                htmlFor="pin-input"
-                className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-2"
-              >
-                Security PIN (4–6 digits)
-              </label>
+              <div className="flex items-center justify-between mb-2">
+                <label
+                  htmlFor="pin-input"
+                  className="block text-xs font-medium uppercase tracking-wider text-[#748197]"
+                >
+                  Security PIN (4–6 digits)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setForgotConfirm(true);
+                  }}
+                  className="text-xs font-semibold text-[#385B83] hover:text-[#142B4A] cursor-pointer"
+                >
+                  Forgot PIN?
+                </button>
+              </div>
               <div className="relative">
                 <Lock className="w-4 h-4 text-[#385B83] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -190,6 +283,12 @@ export function LoginPage() {
               </div>
             </div>
 
+            {forgotStatus === 'pending' && (
+              <Alert type="warning">
+                Forgot PIN request sent to Admin. Waiting for approval...
+              </Alert>
+            )}
+
             <Button
               type="submit"
               loading={submitting}
@@ -199,7 +298,88 @@ export function LoginPage() {
               Login
             </Button>
           </form>
+
+          {forgotStatus === 'approved' && (
+            <form
+              onSubmit={handleSaveResetPin}
+              className="mt-4 pt-4 border-t border-[#E4EAF2] space-y-3"
+            >
+              <Alert type="success">
+                Admin approved your Forgot PIN request! Set your new PIN below.
+              </Alert>
+              <div>
+                <label className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-1.5">
+                  New PIN (4–6 digits)
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={newResetPin}
+                  onChange={(e) => setNewResetPin(e.target.value.replace(/\D/g, ''))}
+                  placeholder="••••"
+                  required
+                  className="lg-input w-full px-3.5 py-2.5 rounded-xl text-sm tracking-[0.35em]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-1.5">
+                  Confirm New PIN
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={confirmResetPin}
+                  onChange={(e) => setConfirmResetPin(e.target.value.replace(/\D/g, ''))}
+                  placeholder="••••"
+                  required
+                  className="lg-input w-full px-3.5 py-2.5 rounded-xl text-sm tracking-[0.35em]"
+                />
+              </div>
+              <Button type="submit" loading={forgotBusy} className="w-full">
+                <KeyRound className="w-4 h-4" />
+                Save New PIN
+              </Button>
+            </form>
+          )}
         </Card>
+
+        {forgotConfirm && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#142B4A]/35 backdrop-blur-xs">
+            <div className="w-full max-w-xs">
+              <Card
+                className="lg-3d-card !border-[#DCE8F5]"
+                title="Forgot PIN"
+                subtitle={`Account: ${
+                  members.find((m) => m.username === selectedUsername)?.name ||
+                  selectedUsername
+                }`}
+              >
+                <p className="text-sm text-[#17263B] mb-4">
+                  Are you sure you want to forget?
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Button
+                    type="button"
+                    loading={forgotBusy}
+                    onClick={handleConfirmForgotPin}
+                  >
+                    Yes
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={forgotBusy}
+                    onClick={() => setForgotConfirm(false)}
+                  >
+                    No
+                  </Button>
+                </div>
+              </Card>
+            </div>
+          </div>
+        )}
 
         <div className="mt-5 flex flex-col items-center gap-2 text-xs text-[#748197]">
           <div className="flex items-center gap-2">

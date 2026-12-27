@@ -19,6 +19,8 @@ function computeAcceptedSummary(orders) {
 
 export function AdminDashboard() {
   const [ordersData, setOrdersData] = useState(null);
+  const [pinResets, setPinResets] = useState([]);
+  const [pinResetBusyId, setPinResetBusyId] = useState(null);
   const [selectedDate, setSelectedDate] = useState(() => getTodayIST());
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
@@ -30,10 +32,12 @@ export function AdminDashboard() {
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const ord = await apiRequest(
-          `/admin/orders?date=${encodeURIComponent(selectedDate)}`
-        );
+        const [ord, resets] = await Promise.all([
+          apiRequest(`/admin/orders?date=${encodeURIComponent(selectedDate)}`),
+          apiRequest('/admin/pin-resets').catch(() => ({ requests: [] })),
+        ]);
         setOrdersData(ord);
+        setPinResets(resets?.requests || []);
         if (ord.syncVersion !== undefined) {
           syncVersionRef.current = ord.syncVersion;
         }
@@ -46,6 +50,23 @@ export function AdminDashboard() {
     },
     [selectedDate]
   );
+
+  const handlePinResetAction = async (reqItem, action) => {
+    setError('');
+    setFeedback('');
+    setPinResetBusyId(reqItem.id);
+    try {
+      const res = await apiRequest(`/admin/pin-resets/${reqItem.id}/${action}`, {
+        method: 'POST',
+      });
+      setFeedback(res.message);
+      await loadAll(true);
+    } catch (err) {
+      setError(err.message || `Failed to ${action} Forgot PIN request`);
+    } finally {
+      setPinResetBusyId(null);
+    }
+  };
 
   const checkSyncAndRefresh = useCallback(async () => {
     try {
@@ -191,6 +212,55 @@ export function AdminDashboard() {
 
       {error && <Alert type="error">{error}</Alert>}
       {feedback && <Alert type="success">{feedback}</Alert>}
+
+      {pinResets.length > 0 && (
+        <Card
+          glass
+          elevated
+          title={`Forgot PIN Requests (${pinResets.length})`}
+          subtitle="Approve so the member can set a new PIN on the login screen"
+        >
+          <div className="space-y-2.5">
+            {pinResets.map((pr) => {
+              const busy = pinResetBusyId === pr.id;
+              return (
+                <div
+                  key={pr.id}
+                  className="p-3.5 rounded-xl bg-[#D99A35]/8 border border-[#D99A35]/30 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div>
+                    <p className="font-semibold text-sm text-[#17263B]">
+                      {pr.member_name}
+                    </p>
+                    <p className="text-xs text-[#748197]">
+                      Requested a PIN reset
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      loading={busy}
+                      onClick={() => handlePinResetAction(pr, 'approve')}
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      Approve
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() => handlePinResetAction(pr, 'reject')}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Reject
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       {/* 1. Pending Requests */}
       <Card

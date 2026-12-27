@@ -84,6 +84,123 @@ router.put('/members/:id/reset-pin', async (req, res, next) => {
 });
 
 /**
+ * GET /api/admin/pin-resets
+ * List pending Forgot PIN requests for the Admin's family.
+ */
+router.get('/pin-resets', async (req, res, next) => {
+  try {
+    const requests = await db.query(
+      `SELECT pr.id, pr.member_id, pr.status, pr.created_at,
+              m.name AS member_name, m.username AS member_username
+       FROM pin_reset_requests pr
+       JOIN members m ON m.id = pr.member_id
+       WHERE pr.family_id = ? AND pr.status = 'pending'
+       ORDER BY pr.id DESC`,
+      [req.user.familyId]
+    );
+    return res.json({ requests });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/admin/pin-resets/:id/approve
+ */
+router.post('/pin-resets/:id/approve', async (req, res, next) => {
+  try {
+    const requestId = Number(req.params.id);
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      return res.status(400).json({ error: 'Invalid request ID' });
+    }
+
+    const result = await db.transaction(async (tx) => {
+      const row = await tx.get(
+        `SELECT pr.*, m.name AS member_name
+         FROM pin_reset_requests pr
+         JOIN members m ON m.id = pr.member_id
+         WHERE pr.id = ? AND pr.family_id = ?`,
+        [requestId, req.user.familyId]
+      );
+      if (!row) {
+        return { status: 404, body: { error: 'Forgot PIN request not found' } };
+      }
+      if (row.status !== 'pending') {
+        return { status: 400, body: { error: `Request is already ${row.status}` } };
+      }
+
+      const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
+      await tx.run(
+        `UPDATE pin_reset_requests
+         SET status = 'approved', reviewed_by = ?, reviewed_at = ${nowExpr}
+         WHERE id = ?`,
+        [req.user.id, requestId]
+      );
+      await bumpFamilySyncVersion(tx, req.user.familyId);
+
+      return {
+        status: 200,
+        body: {
+          message: `Approved Forgot PIN for ${row.member_name}. They can now set a new PIN.`,
+        },
+      };
+    });
+
+    return res.status(result.status).json(result.body);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/admin/pin-resets/:id/reject
+ */
+router.post('/pin-resets/:id/reject', async (req, res, next) => {
+  try {
+    const requestId = Number(req.params.id);
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      return res.status(400).json({ error: 'Invalid request ID' });
+    }
+
+    const result = await db.transaction(async (tx) => {
+      const row = await tx.get(
+        `SELECT pr.*, m.name AS member_name
+         FROM pin_reset_requests pr
+         JOIN members m ON m.id = pr.member_id
+         WHERE pr.id = ? AND pr.family_id = ?`,
+        [requestId, req.user.familyId]
+      );
+      if (!row) {
+        return { status: 404, body: { error: 'Forgot PIN request not found' } };
+      }
+      if (row.status !== 'pending') {
+        return { status: 400, body: { error: `Request is already ${row.status}` } };
+      }
+
+      const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
+      await tx.run(
+        `UPDATE pin_reset_requests
+         SET status = 'rejected', reviewed_by = ?, reviewed_at = ${nowExpr}
+         WHERE id = ?`,
+        [req.user.id, requestId]
+      );
+      await bumpFamilySyncVersion(tx, req.user.familyId);
+
+      return {
+        status: 200,
+        body: {
+          message: `Rejected Forgot PIN request for ${row.member_name}.`,
+        },
+      };
+    });
+
+    return res.status(result.status).json(result.body);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
  * GET /api/admin/orders?date=YYYY-MM-DD
  * List all family member requests for a date + cumulative summary + syncVersion.
  */
