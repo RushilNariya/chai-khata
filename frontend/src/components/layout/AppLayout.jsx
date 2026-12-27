@@ -157,20 +157,6 @@ export function AppLayout({ activeTab, onTabChange, children }) {
           );
           pushListeners.push(fgListener);
 
-          const tapListener = await PushNotifications.addListener(
-            'pushNotificationActionPerformed',
-            (action) => {
-              const route = action?.notification?.data?.route || '';
-              if (route.includes('khata') && onTabChangeRef.current) {
-                onTabChangeRef.current('khata');
-              } else if (onTabChangeRef.current) {
-                onTabChangeRef.current('dashboard');
-              }
-              loadNotifications();
-            }
-          );
-          pushListeners.push(tapListener);
-
           await PushNotifications.register();
         } catch (err) {
           console.error('[FCM] setupPush error:', err?.message || err);

@@ -152,7 +152,11 @@ router.post('/pin-resets/:id/approve', async (req, res, next) => {
       void sendPushToMember(result.memberId, {
         title: 'Forgot PIN Approved',
         body: 'Admin approved your PIN reset request. Open Chai Khata to set a new PIN.',
-        data: { type: 'pin_reset_approved', route: '/login' },
+        data: {
+          type: 'PIN_RESET_APPROVED',
+          target: 'login',
+          requestId,
+        },
       }).catch(() => {});
     }
 
@@ -209,7 +213,11 @@ router.post('/pin-resets/:id/reject', async (req, res, next) => {
       void sendPushToMember(result.memberId, {
         title: 'Forgot PIN Rejected',
         body: 'Admin rejected your Forgot PIN request.',
-        data: { type: 'pin_reset_rejected', route: '/login' },
+        data: {
+          type: 'PIN_RESET_REJECTED',
+          target: 'login',
+          requestId,
+        },
       }).catch(() => {});
     }
 
@@ -463,7 +471,12 @@ router.post('/orders/:id/accept', async (req, res, next) => {
       void sendPushToMember(result.order.member_id, {
         title: 'Order Accepted ✓',
         body: `Your order of ₹${result.order.total_amount} was accepted by Admin.`,
-        data: { type: 'order_accepted', route: '/member', orderId: result.order.id },
+        data: {
+          type: 'ORDER_ACCEPTED',
+          target: 'member-orders',
+          orderId: result.order.id,
+          orderDate: result.order.order_date,
+        },
       }).catch(() => {});
     }
     return res.json({
@@ -541,7 +554,12 @@ router.post('/orders/:id/reject', async (req, res, next) => {
       void sendPushToMember(result.order.member_id, {
         title: 'Order Rejected',
         body: `Your order of ₹${result.order.total_amount} was rejected by Admin.`,
-        data: { type: 'order_rejected', route: '/member', orderId: result.order.id },
+        data: {
+          type: 'ORDER_REJECTED',
+          target: 'member-orders',
+          orderId: result.order.id,
+          orderDate: result.order.order_date,
+        },
       }).catch(() => {});
     }
     return res.json({
@@ -639,7 +657,12 @@ router.post('/orders/accept-all', async (req, res, next) => {
         void sendPushToMember(memberId, {
           title: 'Order Accepted ✓',
           body: `${info.count} order(s) totalling ₹${info.amount} accepted by Admin.`,
-          data: { type: 'order_accepted', route: '/member' },
+          data: {
+            type: 'ORDERS_ACCEPTED_ALL',
+            target: 'member-orders',
+            orderDate,
+            count: info.count,
+          },
         }).catch(() => {});
       }
     }

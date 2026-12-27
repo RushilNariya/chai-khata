@@ -149,7 +149,12 @@ router.post('/', async (req, res, next) => {
       void sendPushToAdmins(familyId, {
         title: `New Order from ${req.user.name}`,
         body: `₹${o.total_amount} • Tea ₹${o.tea_price}, Gathiya ${o.gathiya_qty}, Wafers ${o.wafers_qty}`,
-        data: { type: 'order_submitted', route: '/admin', orderId: o.id },
+        data: {
+          type: 'ORDER_SUBMITTED',
+          target: 'admin-orders',
+          orderId: o.id,
+          orderDate: o.order_date,
+        },
       }).catch(() => {});
     }
 

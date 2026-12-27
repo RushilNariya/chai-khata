@@ -98,11 +98,16 @@ export function AdminFinancePage() {
     const interval = setInterval(() => {
       if (!document.hidden) checkSyncAndRefresh();
     }, 5000);
+    const onNotifNav = () => {
+      loadFinance(true);
+    };
     window.addEventListener('focus', onVisible);
+    window.addEventListener('ck:notification-nav', onNotifNav);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', onVisible);
+      window.removeEventListener('ck:notification-nav', onNotifNav);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [loadFinance, checkSyncAndRefresh]);

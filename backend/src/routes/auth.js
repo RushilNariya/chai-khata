@@ -258,19 +258,25 @@ router.post('/forgot-pin', async (req, res, next) => {
       });
     }
 
+    let createdRequestId = null;
     await db.transaction(async (tx) => {
-      await tx.run(
+      const info = await tx.run(
         `INSERT INTO pin_reset_requests (family_id, member_id, status)
          VALUES (?, ?, 'pending')`,
         [member.family_id, member.id]
       );
+      createdRequestId = info.lastInsertRowid;
       await bumpFamilySyncVersion(tx, member.family_id);
     });
 
     void sendPushToAdmins(member.family_id, {
       title: `Forgot PIN Request`,
       body: `${member.name} requested a PIN reset. Tap to approve or reject.`,
-      data: { type: 'forgot_pin', route: '/admin' },
+      data: {
+        type: 'FORGOT_PIN_REQUEST',
+        target: 'admin-pin-requests',
+        requestId: createdRequestId,
+      },
     }).catch(() => {});
 
     return res.status(201).json({

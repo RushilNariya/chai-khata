@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { PushNotifications } from '@capacitor/push-notifications';
 import { KeyRound } from 'lucide-react';
 import { apiRequest } from './api/client';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -7,6 +9,13 @@ import { AppLayout } from './components/layout/AppLayout';
 import { Alert, Button, Card, Spinner } from './components/ui/CommonUI';
 import { LoginPage } from './pages/LoginPage';
 import { MemberDashboard } from './pages/MemberDashboard';
+import {
+  ALLOWED_TABS,
+  clearPendingNotification,
+  persistPendingNotification,
+  readPendingNotification,
+  resolveNotificationDestination,
+} from './utils/notificationNav';
 
 const AdminDashboard = lazy(() =>
   import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
@@ -115,19 +124,77 @@ function ResetDefaultPinModal({ onClose }) {
 function AppContent() {
   const { user, loading, isAdmin, showResetPinModal, setShowResetPinModal } = useAuth();
   const [activeTab, setActiveTab] = useState('member');
+  const [pendingNotifData, setPendingNotifData] = useState(() => readPendingNotification());
   const tabHistoryRef = useRef([]);
+  const lastHandledTapRef = useRef('');
 
+  // Reset to default tab on login only when no pending notification navigation is queued
   useEffect(() => {
     if (user) {
-      const defaultTab = user.role === 'admin' ? 'admin' : 'member';
-      setActiveTab(defaultTab);
-      tabHistoryRef.current = [];
+      if (!pendingNotifData && !readPendingNotification()) {
+        const defaultTab = user.role === 'admin' ? 'admin' : 'member';
+        setActiveTab(defaultTab);
+        tabHistoryRef.current = [];
+      }
     }
   }, [user?.id, user?.role]);
 
+  // Top-level native notification tap listener (survives cold start, background, and login)
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let tapHandle = null;
+
+    PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+      const data = action?.notification?.data || {};
+      const dedupeKey = `${action?.notification?.id || ''}:${data.type || ''}:${data.orderId || data.claimId || data.requestId || ''}`;
+      if (dedupeKey && lastHandledTapRef.current === dedupeKey) {
+        return;
+      }
+      lastHandledTapRef.current = dedupeKey;
+      persistPendingNotification(data);
+      setPendingNotifData(data);
+    })
+      .then((handle) => {
+        tapHandle = handle;
+      })
+      .catch(() => {});
+
+    return () => {
+      if (tapHandle && typeof tapHandle.remove === 'function') {
+        tapHandle.remove();
+      }
+    };
+  }, []);
+
+  // Process pending notification navigation once auth restoration finishes
+  useEffect(() => {
+    if (loading || !pendingNotifData) return;
+
+    const dest = resolveNotificationDestination(pendingNotifData, isAdmin);
+
+    if (!user) {
+      // Wait on LoginPage until user signs in; clear login-only PIN reset notices once shown
+      if (dest.isLoginNotice) {
+        clearPendingNotification();
+        setPendingNotifData(null);
+      }
+      return;
+    }
+
+    clearPendingNotification();
+    setPendingNotifData(null);
+    setActiveTab(dest.tab);
+    tabHistoryRef.current = [];
+
+    // Notify the destination dashboard to refresh & optionally highlight/verify record existence
+    setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('ck:notification-nav', { detail: dest }));
+    }, 50);
+  }, [loading, user, isAdmin, pendingNotifData]);
+
   const handleTabChange = useCallback(
     (nextTab) => {
-      if (nextTab === activeTab) return;
+      if (!ALLOWED_TABS.has(nextTab) || nextTab === activeTab) return;
       tabHistoryRef.current.push(activeTab);
       setActiveTab(nextTab);
     },
@@ -180,10 +247,12 @@ function AppContent() {
     return <LoginPage />;
   }
 
+  const defaultTab = isAdmin ? 'admin' : 'member';
+  const safeTab = ALLOWED_TABS.has(activeTab) ? activeTab : defaultTab;
   const effectiveTab =
-    (activeTab === 'admin' || activeTab === 'finance') && !isAdmin
+    (safeTab === 'admin' || safeTab === 'finance') && !isAdmin
       ? 'member'
-      : activeTab;
+      : safeTab;
 
   return (
     <>

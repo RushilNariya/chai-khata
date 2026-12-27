@@ -187,7 +187,11 @@ router.post('/payment-claim', async (req, res, next) => {
       void sendPushToAdmins(familyId, {
         title: `Payment Claim from ${req.user.name}`,
         body: `${req.user.name} tapped "Yes, I Paid" for ₹${result.body.claim.amount}. Tap to verify.`,
-        data: { type: 'payment_claim', route: '/admin/khata', claimId: result.body.claim.id },
+        data: {
+          type: 'PAYMENT_CLAIM_SUBMITTED',
+          target: 'admin-finance',
+          claimId: result.body.claim.id,
+        },
       }).catch(() => {});
     }
 

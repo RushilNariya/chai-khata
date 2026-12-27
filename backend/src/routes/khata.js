@@ -837,7 +837,11 @@ router.post(
           void sendPushToMember(result.body.memberId, {
             title: 'Payment Verified ✓',
             body: `Admin confirmed your payment of ₹${result.body.settledAmount}. Your balance is now ₹0.`,
-            data: { type: 'payment_confirmed', route: '/member/khata' },
+            data: {
+              type: 'PAYMENT_VERIFIED',
+              target: 'member-khata',
+              claimId,
+            },
           }).catch(() => {});
         }
       }
@@ -901,7 +905,11 @@ router.post(
         void sendPushToMember(result.memberId, {
           title: 'Payment Claim Rejected',
           body: `Admin rejected your ₹${result.amount} payment claim. Balance remains unchanged.`,
-          data: { type: 'payment_rejected', route: '/member/khata' },
+          data: {
+            type: 'PAYMENT_REJECTED',
+            target: 'member-khata',
+            claimId,
+          },
         }).catch(() => {});
       }
 

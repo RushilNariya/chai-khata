@@ -285,3 +285,17 @@
 - Frontend production build & Capacitor sync: `vite build` + `npx cap sync android` passed.
 - Signed release APK rebuilt and verified with `apksigner`.
 - Note: No physical Android device was attached via USB (`adb devices` empty) in this build environment; terminated-state delivery must be confirmed on the user's phone after installing the new APK.
+
+---
+
+## EPIC 8 — FCM Notification Tap Navigation Fix (2026-12-28)
+
+### Root Cause
+- `AppLayout.jsx` mapped notification taps to `'dashboard'` and `'khata'`, whereas `App.jsx` only renders `'admin'`, `'finance'`, `'member'`, `'analytics'`, and `'profile'`. Setting `activeTab` to `'dashboard'` or `'khata'` matched no view and rendered a blank screen.
+- Additionally, `pushNotificationActionPerformed` was registered inside `AppLayout.jsx` (which does not mount during cold start while `loading === true` or `!user`).
+
+### Fixes Implemented
+- Added `frontend/src/utils/notificationNav.js` with an explicit tab allowlist (`ALLOWED_TABS`), `resolveNotificationDestination` (mapping `ORDER_SUBMITTED`, `ORDER_ACCEPTED`, `ORDER_REJECTED`, `ORDERS_ACCEPTED_ALL`, `PAYMENT_CLAIM_SUBMITTED`, `PAYMENT_VERIFIED`, `PAYMENT_REJECTED`, `FORGOT_PIN_REQUEST`, `PIN_RESET_APPROVED`, `PIN_RESET_REJECTED`), and `sessionStorage`-backed pending navigation.
+- Moved `pushNotificationActionPerformed` listener to top-level `AppContent` in `frontend/src/App.jsx`, waiting for `loading === false` and authentication before navigating, preserving pending navigation across expired-session login, and guarding `effectiveTab` so unknown tabs always fall back to the role's default dashboard.
+- Standardized all backend FCM payloads (`orders.js`, `admin.js`, `member.js`, `khata.js`, `auth.js`) with structured `type`, `target`, and real database IDs (`orderId`, `claimId`, `requestId`).
+- Wired `ck:notification-nav` refresh listeners in `AdminDashboard.jsx`, `AdminFinancePage.jsx`, and `MemberDashboard.jsx`.
