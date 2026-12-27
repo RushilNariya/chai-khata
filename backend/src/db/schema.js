@@ -6,6 +6,16 @@ const { runMigrations } = require('./migrations');
  * for both SQLite (local dev/tests) and PostgreSQL (production Neon).
  */
 async function initSchema() {
+  // Fast path on warm/existing production DBs: if latest migration is already applied, skip full DDL
+  try {
+    const latest = await db.get(
+      "SELECT id FROM schema_migrations WHERE id = '002_family_scoping_and_sync_indexes'"
+    );
+    if (latest) return;
+  } catch {
+    // schema_migrations does not exist yet — proceed with full initialization
+  }
+
   if (db.type === 'postgres') {
     await db.exec(`
       CREATE TABLE IF NOT EXISTS members (

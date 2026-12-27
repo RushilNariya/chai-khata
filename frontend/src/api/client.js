@@ -57,21 +57,34 @@ export async function apiRequest(path, options = {}) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${getApiBaseUrl()}${path}`, {
-    ...options,
-    headers,
-  });
+  const method = (options.method || 'GET').toUpperCase();
+  const maxAttempts = method === 'GET' ? 2 : 1;
 
-  const data = await response.json().catch(() => ({}));
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const response = await fetch(`${getApiBaseUrl()}${path}`, {
+      ...options,
+      headers,
+    });
 
-  if (!response.ok) {
-    const error = new Error(data.error || `Request failed (${response.status})`);
-    error.status = response.status;
-    error.data = data;
-    throw error;
+    if (
+      attempt < maxAttempts &&
+      [502, 503, 504].includes(response.status)
+    ) {
+      await new Promise((r) => setTimeout(r, 800));
+      continue;
+    }
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      const error = new Error(data.error || `Request failed (${response.status})`);
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
+
+    return data;
   }
-
-  return data;
 }
 
 export async function apiDownload(path, filename) {
