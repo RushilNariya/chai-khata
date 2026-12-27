@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Lock, Shield, User } from 'lucide-react';
+import { Lock, Shield, User } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Alert, Button, Card } from '../components/ui/CommonUI';
@@ -59,11 +59,13 @@ export function LoginPage() {
     <div className="min-h-screen flex flex-col items-center justify-center px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
       <div className="w-full max-w-md">
         <div className="text-center mb-6">
-          <img
-            src="/chai-icon.png"
-            alt="Chai Khata"
-            className="w-16 h-16 rounded-full object-cover mx-auto shadow-[0_10px_24px_rgba(20,43,74,0.16)] border border-[#E4EAF2] mb-3.5"
-          />
+          <div className="w-18 h-18 rounded-full mx-auto mb-3.5 p-1 bg-white shadow-[0_14px_28px_-8px_rgba(20,43,74,0.28),inset_0_1px_0_#ffffff] border border-[#E4EAF2]">
+            <img
+              src="/chai-icon.png"
+              alt="Chai Khata"
+              className="w-full h-full rounded-full object-cover"
+            />
+          </div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#385B83] mb-1">
             PG Tea &amp; Snacks Khata
           </p>
@@ -75,7 +77,7 @@ export function LoginPage() {
           </p>
         </div>
 
-        <Card glass>
+        <Card className="lg-3d-card !border-[#DCE8F5]">
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && <Alert type="error">{error}</Alert>}
 
@@ -142,11 +144,10 @@ export function LoginPage() {
             <Button
               type="submit"
               loading={submitting}
-              className="w-full mt-2"
+              className="w-full mt-2 tracking-wide"
               size="lg"
             >
-              <KeyRound className="w-4 h-4" />
-              Access Account
+              Login
             </Button>
           </form>
         </Card>
