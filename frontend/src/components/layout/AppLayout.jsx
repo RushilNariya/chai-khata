@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import {
   BarChart3,
   Bell,
@@ -52,7 +54,24 @@ export function AppLayout({ activeTab, onTabChange, children }) {
         if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
         toastTimerRef.current = setTimeout(() => setToastEvent(null), 5000);
 
-        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        if (Capacitor.isNativePlatform()) {
+          try {
+            await LocalNotifications.schedule({
+              notifications: fresh.map((ev, idx) => ({
+                id: (Date.now() % 100000000) + idx,
+                title: `Chai Khata · ${ev.title}`,
+                body: ev.body,
+                channelId: 'chai_khata_alerts',
+                smallIcon: 'ic_launcher',
+              })),
+            });
+          } catch {
+            // Ignore native notification errors
+          }
+        } else if (
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'granted'
+        ) {
           try {
             new Notification(`Chai Khata · ${latest.title}`, {
               body: latest.body,
@@ -69,13 +88,30 @@ export function AppLayout({ activeTab, onTabChange, children }) {
   }, []);
 
   useEffect(() => {
+    const isNative = Capacitor.isNativePlatform();
+    if (isNative) {
+      LocalNotifications.requestPermissions()
+        .then(() =>
+          LocalNotifications.createChannel({
+            id: 'chai_khata_alerts',
+            name: 'Chai Khata Alerts',
+            description: 'Orders, approvals, payments, and PIN reset alerts',
+            importance: 5,
+            visibility: 1,
+            sound: 'default',
+            vibration: true,
+          })
+        )
+        .catch(() => {});
+    }
+
     seenIdsRef.current = new Set();
     initializedRef.current = false;
     syncVersionRef.current = null;
     loadNotifications();
 
     const interval = setInterval(async () => {
-      if (document.hidden) return;
+      if (!isNative && document.hidden) return;
       try {
         const sync = await apiRequest('/sync/version');
         if (sync.syncVersion !== syncVersionRef.current) {
