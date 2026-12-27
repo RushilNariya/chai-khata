@@ -13,9 +13,6 @@ export function AdminFinancePage() {
 
   const [payAmount, setPayAmount] = useState('');
   const [paying, setPaying] = useState(false);
-  const [upiId, setUpiId] = useState('');
-  const [upiInitialized, setUpiInitialized] = useState(false);
-  const [savingUpi, setSavingUpi] = useState(false);
   const [confirmSettleId, setConfirmSettleId] = useState(null);
   const [settlingId, setSettlingId] = useState(null);
   const syncVersionRef = useRef(null);
@@ -35,10 +32,6 @@ export function AdminFinancePage() {
       });
       if (ov.syncVersion !== undefined) {
         syncVersionRef.current = ov.syncVersion;
-      }
-      if (!upiInitialized && ov.adminUpiId !== undefined) {
-        setUpiId(ov.adminUpiId || '');
-        setUpiInitialized(true);
       }
     } catch (err) {
       if (!silent) setError(err.message || 'Failed to load balances');
@@ -125,26 +118,6 @@ export function AdminFinancePage() {
       setError(err.message || 'Failed to record payment');
     } finally {
       setPaying(false);
-    }
-  };
-
-  const handleSaveUpi = async (e) => {
-    e.preventDefault();
-    setError('');
-    setFeedback('');
-    setSavingUpi(true);
-    try {
-      const res = await apiRequest('/khata/admin/upi', {
-        method: 'PUT',
-        body: JSON.stringify({ upi_id: upiId.trim() }),
-      });
-      setUpiId(res.adminUpiId || '');
-      setFeedback(res.message);
-      await loadFinance(true);
-    } catch (err) {
-      setError(err.message || 'Failed to save UPI ID');
-    } finally {
-      setSavingUpi(false);
     }
   };
 
@@ -301,25 +274,18 @@ export function AdminFinancePage() {
         subtitle="Settle clears a member's order history & resets their balance to ₹0"
         action={<Users className="w-4 h-4 text-[#385B83]" />}
       >
-        <form
-          onSubmit={handleSaveUpi}
-          className="mb-4 p-3 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] flex flex-col sm:flex-row sm:items-center gap-2.5"
-        >
-          <div className="flex items-center gap-2 text-xs font-medium text-[#142B4A] shrink-0">
-            <Smartphone className="w-4 h-4 text-[#385B83]" />
-            <span>Your Google Pay / UPI ID:</span>
+        <div className="mb-4 px-3 py-2.5 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-[#748197]">
+            <Smartphone className="w-4 h-4 text-[#385B83] shrink-0" />
+            <span>Google Pay / UPI ID:</span>
+            <strong className="font-mono text-[#142B4A]">
+              {overview?.adminUpiId || 'Not set'}
+            </strong>
           </div>
-          <input
-            type="text"
-            value={upiId}
-            onChange={(e) => setUpiId(e.target.value)}
-            placeholder="e.g. prince@okicici"
-            className="lg-input flex-1 px-3 py-1.5 rounded-lg text-xs"
-          />
-          <Button type="submit" size="sm" variant="secondary" loading={savingUpi}>
-            Save UPI ID
-          </Button>
-        </form>
+          <span className="text-[11px] text-[#748197]">
+            Edit in Profile &amp; PIN
+          </span>
+        </div>
 
         <div className="space-y-2.5 md:hidden">
           {(overview?.memberSummaries || []).map((m) => {

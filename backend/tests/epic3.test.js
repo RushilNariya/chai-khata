@@ -216,10 +216,26 @@ test('Excel export and backup restoration preserve all financial records', async
 });
 
 test('Admin UPI ID and member Settle -> Paid reset member history while preserving shopkeeper totals', async () => {
-  const upiRes = await request(
+  const missingPin = await request(
     'PUT',
     '/api/khata/admin/upi',
     { upi_id: 'prince@okicici' },
+    tokens.prince
+  );
+  assert.equal(missingPin.status, 400);
+
+  const wrongPin = await request(
+    'PUT',
+    '/api/khata/admin/upi',
+    { upi_id: 'prince@okicici', currentPin: '9999' },
+    tokens.prince
+  );
+  assert.equal(wrongPin.status, 401);
+
+  const upiRes = await request(
+    'PUT',
+    '/api/khata/admin/upi',
+    { upi_id: 'prince@okicici', currentPin: '1234' },
     tokens.prince
   );
   assert.equal(upiRes.status, 200);

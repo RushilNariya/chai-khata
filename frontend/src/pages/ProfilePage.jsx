@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { KeyRound, Save, UserCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { KeyRound, Save, Smartphone, UserCircle } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Alert, Badge, Button, Card } from '../components/ui/CommonUI';
 
 export function ProfilePage() {
-  const { user, refreshUser } = useAuth();
+  const { user, isAdmin, refreshUser } = useAuth();
   const [name, setName] = useState(user?.name || '');
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileMsg, setProfileMsg] = useState('');
@@ -17,6 +17,23 @@ export function ProfilePage() {
   const [pinSaving, setPinSaving] = useState(false);
   const [pinMsg, setPinMsg] = useState('');
   const [pinErr, setPinErr] = useState('');
+
+  const [upiId, setUpiId] = useState('');
+  const [upiPin, setUpiPin] = useState('');
+  const [upiSaving, setUpiSaving] = useState(false);
+  const [upiMsg, setUpiMsg] = useState('');
+  const [upiErr, setUpiErr] = useState('');
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    apiRequest('/member/dashboard')
+      .then((res) => {
+        if (res?.adminUpiId !== undefined) {
+          setUpiId(res.adminUpiId || '');
+        }
+      })
+      .catch(() => {});
+  }, [isAdmin]);
 
   const handleProfileSave = async (e) => {
     e.preventDefault();
@@ -65,6 +82,32 @@ export function ProfilePage() {
       setPinErr(err.message || 'Failed to change PIN');
     } finally {
       setPinSaving(false);
+    }
+  };
+
+  const handleUpiSave = async (e) => {
+    e.preventDefault();
+    setUpiMsg('');
+    setUpiErr('');
+
+    if (!/^\d{4,6}$/.test(upiPin)) {
+      setUpiErr('Enter your 4 to 6 digit security PIN to update UPI ID.');
+      return;
+    }
+
+    setUpiSaving(true);
+    try {
+      const res = await apiRequest('/khata/admin/upi', {
+        method: 'PUT',
+        body: JSON.stringify({ upi_id: upiId.trim(), currentPin: upiPin }),
+      });
+      setUpiId(res.adminUpiId || '');
+      setUpiPin('');
+      setUpiMsg(res.message || 'UPI ID updated');
+    } catch (err) {
+      setUpiErr(err.message || 'Failed to update UPI ID');
+    } finally {
+      setUpiSaving(false);
     }
   };
 
@@ -187,6 +230,61 @@ export function ProfilePage() {
           </Button>
         </form>
       </Card>
+
+      {isAdmin && (
+        <Card
+          elevated
+          title="Admin Google Pay / UPI ID"
+          subtitle="Security PIN is required to change the UPI ID used by members' Pay button"
+        >
+          <form onSubmit={handleUpiSave} className="space-y-4">
+            {upiErr && <Alert type="error">{upiErr}</Alert>}
+            {upiMsg && <Alert type="success">{upiMsg}</Alert>}
+
+            <div>
+              <label
+                htmlFor="admin-upi-input"
+                className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-2"
+              >
+                Google Pay / UPI ID
+              </label>
+              <input
+                id="admin-upi-input"
+                type="text"
+                value={upiId}
+                onChange={(e) => setUpiId(e.target.value)}
+                placeholder="e.g. princepatel7213@oksbi"
+                className="lg-input w-full px-3.5 py-2.5 rounded-xl text-sm font-mono"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="admin-upi-pin"
+                className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-2"
+              >
+                Security PIN (Required to save)
+              </label>
+              <input
+                id="admin-upi-pin"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={upiPin}
+                onChange={(e) => setUpiPin(e.target.value.replace(/\D/g, ''))}
+                placeholder="••••"
+                required
+                className="lg-input w-full px-3.5 py-2.5 rounded-xl text-sm tracking-[0.35em]"
+              />
+            </div>
+
+            <Button type="submit" loading={upiSaving}>
+              <Smartphone className="w-4 h-4" />
+              Save UPI ID
+            </Button>
+          </form>
+        </Card>
+      )}
     </div>
   );
 }

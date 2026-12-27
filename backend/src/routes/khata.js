@@ -1,4 +1,5 @@
 const express = require('express');
+const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getTodayDate } = require('../utils/orders');
@@ -435,12 +436,26 @@ router.post('/admin/payments', requireRole('admin'), async (req, res, next) => {
 
 /**
  * PUT /api/khata/admin/upi
- * Save Admin UPI ID for member Google Pay / UPI settlements
+ * Save Admin UPI ID for member Google Pay / UPI settlements (requires Admin PIN)
  */
 router.put('/admin/upi', requireRole('admin'), async (req, res, next) => {
   try {
     const familyId = req.user.familyId;
     const rawUpi = typeof req.body?.upi_id === 'string' ? req.body.upi_id.trim() : '';
+    const currentPin = typeof req.body?.currentPin === 'string' ? req.body.currentPin.trim() : '';
+
+    if (!/^\d{4,6}$/.test(currentPin)) {
+      return res.status(400).json({
+        error: 'Enter your 4 to 6 digit security PIN to update UPI ID',
+      });
+    }
+
+    const adminRow = await db.get('SELECT pin_hash FROM members WHERE id = ?', [req.user.id]);
+    if (!adminRow || !(await bcrypt.compare(currentPin, adminRow.pin_hash))) {
+      return res.status(401).json({
+        error: 'Incorrect security PIN',
+      });
+    }
 
     if (rawUpi && !/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$/.test(rawUpi)) {
       return res.status(400).json({
