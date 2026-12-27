@@ -74,7 +74,7 @@ function AppContent() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#080F1E]">
+      <div className="min-h-screen flex items-center justify-center bg-[#F5F8FC]">
         <Spinner label="Restoring your Chai Khata session..." />
       </div>
     );

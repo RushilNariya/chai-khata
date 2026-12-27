@@ -127,10 +127,10 @@ export function AdminFinancePage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8FAFD4]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#385B83]">
             Accounts &amp; Settlements
           </p>
-          <h2 className="text-2xl font-bold tracking-tight text-[#F4F6FA] mt-0.5">
+          <h2 className="text-2xl font-bold tracking-tight text-[#142B4A] mt-0.5">
             Member &amp; Shopkeeper Balances
           </h2>
         </div>
@@ -145,39 +145,39 @@ export function AdminFinancePage() {
 
       {/* 1. Simple Shopkeeper Balance & Payment */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card title="Shopkeeper Account" subtitle="Live total bill, paid amount, and remaining">
+        <Card glass elevated title="Shopkeeper Account" subtitle="Live total bill, paid amount, and remaining">
           <div className="space-y-4">
-            <div className="p-4 rounded-xl bg-[#101C30]/80 border border-[#FFFFFF18] flex items-center justify-between">
+            <div className="p-4 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] flex items-center justify-between">
               <div>
-                <p className="text-[11px] uppercase tracking-wider text-[#A8B3C4]">
+                <p className="text-[11px] uppercase tracking-wider text-[#748197]">
                   Remaining Amount
                 </p>
-                <p className="text-4xl font-bold tracking-tight text-[#E8B45B] mt-1">
+                <p className="text-4xl font-bold tracking-tight text-[#D99A35] mt-1 tabular-nums">
                   ₹{shopkeeper.pendingAmount}
                 </p>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-[#E8B45B]/10 border border-[#E8B45B]/25 flex items-center justify-center text-[#E8B45B]">
+              <div className="w-12 h-12 rounded-xl bg-[#D99A35]/12 border border-[#D99A35]/30 flex items-center justify-center text-[#D99A35]">
                 <Wallet className="w-6 h-6" />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-sm">
-              <div className="p-3 rounded-xl bg-[#FFFFFF05] border border-[#FFFFFF12]">
-                <span className="text-xs text-[#A8B3C4] block">Total Bill</span>
-                <span className="text-lg font-bold text-[#F4F6FA]">
+              <div className="p-3 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2]">
+                <span className="text-xs text-[#748197] block">Total Bill</span>
+                <span className="text-lg font-bold text-[#142B4A] tabular-nums">
                   ₹{shopkeeper.totalBill}
                 </span>
               </div>
-              <div className="p-3 rounded-xl bg-[#FFFFFF05] border border-[#FFFFFF12]">
-                <span className="text-xs text-[#A8B3C4] block">Already Paid</span>
-                <span className="text-lg font-bold text-[#55C99A]">
+              <div className="p-3 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2]">
+                <span className="text-xs text-[#748197] block">Already Paid</span>
+                <span className="text-lg font-bold text-[#269B70] tabular-nums">
                   ₹{shopkeeper.totalPaid}
                 </span>
               </div>
             </div>
 
-            <form onSubmit={handlePayShopkeeper} className="space-y-3 pt-2 border-t border-[#FFFFFF14]">
-              <label className="block text-xs font-medium uppercase tracking-wider text-[#AAB7C8]">
+            <form onSubmit={handlePayShopkeeper} className="space-y-3 pt-2 border-t border-[#E4EAF2]">
+              <label className="block text-xs font-medium uppercase tracking-wider text-[#748197]">
                 Record a Payment (₹)
               </label>
               <div className="flex flex-col sm:flex-row gap-2.5">
@@ -189,7 +189,7 @@ export function AdminFinancePage() {
                   onChange={(e) => setPayAmount(e.target.value)}
                   placeholder={`Max ₹${shopkeeper.pendingAmount}`}
                   required
-                  className="mp-input flex-1 px-3.5 py-2.5 rounded-xl text-sm"
+                  className="lg-input flex-1 px-3.5 py-2.5 rounded-xl text-sm"
                 />
                 <Button
                   type="submit"
@@ -210,27 +210,27 @@ export function AdminFinancePage() {
         </Card>
 
         {/* Payment History */}
-        <Card title="Shopkeeper Payment History" subtitle="Preserved settlement records">
+        <Card elevated title="Shopkeeper Payment History" subtitle="Preserved settlement records">
           {(paymentsData?.payments || []).length === 0 ? (
-            <p className="text-sm text-[#A8B3C4] py-6">No payments recorded yet.</p>
+            <p className="text-sm text-[#748197] py-6">No payments recorded yet.</p>
           ) : (
             <div className="overflow-x-auto max-h-72">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
-                  <tr className="border-b border-[#FFFFFF14] text-[11px] text-[#AAB7C8] uppercase tracking-wider">
+                  <tr className="border-b border-[#E4EAF2] text-[11px] text-[#385B83] uppercase tracking-wider">
                     <th className="py-2 pr-3">Date</th>
                     <th className="py-2 pr-3">Recorded By</th>
                     <th className="py-2 text-right">Amount</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#FFFFFF10]">
+                <tbody className="divide-y divide-[#E4EAF2]">
                   {paymentsData.payments.map((p) => (
-                    <tr key={p.id}>
-                      <td className="py-2.5 pr-3 font-mono text-xs text-[#F4F6FA]">
+                    <tr key={p.id} className="hover:bg-[#F5F8FC]">
+                      <td className="py-2.5 pr-3 font-mono text-xs text-[#17263B]">
                         {p.payment_date}
                       </td>
-                      <td className="py-2.5 pr-3 text-[#A8B3C4]">{p.recorded_by_name}</td>
-                      <td className="py-2.5 text-right font-bold text-[#55C99A]">
+                      <td className="py-2.5 pr-3 text-[#748197]">{p.recorded_by_name}</td>
+                      <td className="py-2.5 text-right font-bold text-[#269B70] tabular-nums">
                         ₹{p.amount}
                       </td>
                     </tr>
@@ -244,14 +244,15 @@ export function AdminFinancePage() {
 
       {/* 2. Individual Member Balances */}
       <Card
+        elevated
         title="Individual Member Balances"
         subtitle="Previous opening balance + newly accepted orders = current outstanding"
-        action={<Users className="w-4 h-4 text-[#8FAFD4]" />}
+        action={<Users className="w-4 h-4 text-[#385B83]" />}
       >
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="border-b border-[#FFFFFF14] text-[11px] font-semibold text-[#AAB7C8] uppercase tracking-wider">
+              <tr className="border-b border-[#E4EAF2] text-[11px] font-semibold text-[#385B83] uppercase tracking-wider">
                 <th className="py-3 pr-4">Member</th>
                 <th className="py-3 pr-4">Previous Balance</th>
                 <th className="py-3 pr-4">New Accepted Orders</th>
@@ -259,16 +260,16 @@ export function AdminFinancePage() {
                 <th className="py-3 text-right">Current Outstanding</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#FFFFFF10]">
+            <tbody className="divide-y divide-[#E4EAF2]">
               {(overview?.memberSummaries || []).map((m) => (
-                <tr key={m.id} className="hover:bg-[#FFFFFF05]">
-                  <td className="py-3 pr-4 font-semibold text-[#F4F6FA]">{m.name}</td>
-                  <td className="py-3 pr-4 text-[#A8B3C4]">₹{m.openingBalance ?? 0}</td>
-                  <td className="py-3 pr-4 text-[#8FAFD4]">₹{m.newAcceptedExpenses ?? 0}</td>
-                  <td className="py-3 pr-4 font-mono text-xs text-[#A8B3C4]">
+                <tr key={m.id} className="hover:bg-[#F5F8FC]">
+                  <td className="py-3 pr-4 font-semibold text-[#17263B]">{m.name}</td>
+                  <td className="py-3 pr-4 text-[#748197] tabular-nums">₹{m.openingBalance ?? 0}</td>
+                  <td className="py-3 pr-4 text-[#385B83] tabular-nums">₹{m.newAcceptedExpenses ?? 0}</td>
+                  <td className="py-3 pr-4 font-mono text-xs text-[#748197]">
                     {m.orderCount}
                   </td>
-                  <td className="py-3 text-right font-bold text-[#DCE3EC]">
+                  <td className="py-3 text-right font-bold text-[#142B4A] tabular-nums">
                     ₹{m.currentOutstanding ?? m.allTimeExpense}
                   </td>
                 </tr>

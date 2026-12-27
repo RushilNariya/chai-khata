@@ -168,10 +168,10 @@ export function AdminDashboard() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8FAFD4]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#385B83]">
             Daily Operations
           </p>
-          <h2 className="text-2xl font-bold tracking-tight text-[#F4F6FA] mt-0.5">
+          <h2 className="text-2xl font-bold tracking-tight text-[#142B4A] mt-0.5">
             Admin Orders &amp; Summary
           </h2>
         </div>
@@ -180,7 +180,7 @@ export function AdminDashboard() {
             type="date"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="mp-input px-3 py-1.5 rounded-xl text-sm"
+            className="lg-input px-3 py-1.5 rounded-xl text-sm"
           />
           <Button variant="secondary" size="sm" onClick={() => loadAll(true)}>
             <RefreshCw className="w-3.5 h-3.5" />
@@ -194,6 +194,7 @@ export function AdminDashboard() {
 
       {/* 1. Pending Requests */}
       <Card
+        elevated
         title={`Pending Requests (${pendingOrders.length})`}
         subtitle="Accept or reject incoming member orders"
         action={
@@ -209,15 +210,15 @@ export function AdminDashboard() {
         }
       >
         {pendingOrders.length === 0 ? (
-          <div className="py-6 text-center text-sm text-[#A8B3C4]">
-            <Coffee className="w-7 h-7 mx-auto mb-1.5 text-[#8FAFD4]/50" />
+          <div className="py-6 text-center text-sm text-[#748197]">
+            <Coffee className="w-7 h-7 mx-auto mb-1.5 text-[#385B83]/45" />
             No pending requests for {selectedDate}.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-[#FFFFFF14] text-[11px] font-semibold text-[#AAB7C8] uppercase tracking-wider">
+                <tr className="border-b border-[#E4EAF2] text-[11px] font-semibold text-[#385B83] uppercase tracking-wider">
                   <th className="py-2.5 pr-3">Order</th>
                   <th className="py-2.5 pr-3">Member</th>
                   <th className="py-2.5 pr-3">Tea</th>
@@ -227,21 +228,21 @@ export function AdminDashboard() {
                   <th className="py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#FFFFFF10]">
+              <tbody className="divide-y divide-[#E4EAF2]">
                 {pendingOrders.map((o) => (
-                  <tr key={o.id} className="hover:bg-[#FFFFFF05]">
-                    <td className="py-3 pr-3 font-mono text-xs text-[#8FAFD4]">
+                  <tr key={o.id} className="hover:bg-[#F5F8FC]">
+                    <td className="py-3 pr-3 font-mono text-xs text-[#385B83]">
                       #{String(o.id).padStart(3, '0')}
                     </td>
-                    <td className="py-3 pr-3 font-semibold text-[#F4F6FA]">
+                    <td className="py-3 pr-3 font-semibold text-[#17263B]">
                       {o.member_name}
                     </td>
-                    <td className="py-3 pr-3 text-[#DCE3EC]">
+                    <td className="py-3 pr-3 text-[#17263B]">
                       {o.tea_price > 0 ? `₹${o.tea_price}` : 'None'}
                     </td>
-                    <td className="py-3 pr-3 text-[#A8B3C4]">{o.gathiya_qty}</td>
-                    <td className="py-3 pr-3 text-[#A8B3C4]">{o.wafers_qty}</td>
-                    <td className="py-3 pr-3 font-bold text-[#DCE3EC]">
+                    <td className="py-3 pr-3 text-[#748197]">{o.gathiya_qty}</td>
+                    <td className="py-3 pr-3 text-[#748197]">{o.wafers_qty}</td>
+                    <td className="py-3 pr-3 font-bold text-[#142B4A] tabular-nums">
                       ₹{o.total_amount}
                     </td>
                     <td className="py-3 text-right">
@@ -273,28 +274,29 @@ export function AdminDashboard() {
 
       {/* 2. Single Accepted Orders & GT (Grand Total) Table */}
       <Card
+        elevated
         title="Accepted Orders"
         subtitle={`Date: ${selectedDate} · All accepted orders with Grand Total (GT)`}
         action={
           <div className="text-right">
-            <span className="text-[11px] uppercase tracking-wider text-[#A8B3C4] block">
+            <span className="text-[11px] uppercase tracking-wider text-[#748197] block">
               GT
             </span>
-            <span className="text-2xl font-bold tracking-tight text-[#55C99A]">
+            <span className="text-2xl font-bold tracking-tight text-[#269B70] tabular-nums">
               ₹{gt.totalAmount}
             </span>
           </div>
         }
       >
         {acceptedOrders.length === 0 ? (
-          <p className="text-sm text-[#A8B3C4] py-4">
+          <p className="text-sm text-[#748197] py-4">
             No accepted orders for {selectedDate} yet.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-[#FFFFFF14] text-[11px] font-semibold text-[#AAB7C8] uppercase tracking-wider">
+                <tr className="border-b border-[#E4EAF2] text-[11px] font-semibold text-[#385B83] uppercase tracking-wider">
                   <th className="py-2.5 pr-3">Order</th>
                   <th className="py-2.5 pr-3">Member</th>
                   <th className="py-2.5 pr-3">Tea</th>
@@ -303,40 +305,40 @@ export function AdminDashboard() {
                   <th className="py-2.5 text-right">Amount</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#FFFFFF10]">
+              <tbody className="divide-y divide-[#E4EAF2]">
                 {acceptedOrders.map((o) => (
-                  <tr key={o.id} className="hover:bg-[#FFFFFF05]">
-                    <td className="py-2.5 pr-3 font-mono text-xs text-[#8FAFD4]">
+                  <tr key={o.id} className="hover:bg-[#F5F8FC]">
+                    <td className="py-2.5 pr-3 font-mono text-xs text-[#385B83]">
                       #{String(o.id).padStart(3, '0')}
                     </td>
-                    <td className="py-2.5 pr-3 font-semibold text-[#F4F6FA]">
+                    <td className="py-2.5 pr-3 font-semibold text-[#17263B]">
                       {o.member_name}
                     </td>
-                    <td className="py-2.5 pr-3 text-[#DCE3EC]">
+                    <td className="py-2.5 pr-3 text-[#17263B]">
                       {o.tea_price > 0 ? `₹${o.tea_price}` : 'None'}
                     </td>
-                    <td className="py-2.5 pr-3 text-[#A8B3C4]">{o.gathiya_qty}</td>
-                    <td className="py-2.5 pr-3 text-[#A8B3C4]">{o.wafers_qty}</td>
-                    <td className="py-2.5 text-right font-bold text-[#DCE3EC]">
+                    <td className="py-2.5 pr-3 text-[#748197]">{o.gathiya_qty}</td>
+                    <td className="py-2.5 pr-3 text-[#748197]">{o.wafers_qty}</td>
+                    <td className="py-2.5 text-right font-bold text-[#142B4A] tabular-nums">
                       ₹{o.total_amount}
                     </td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-[#FFFFFF28] bg-[#101C30]/90 font-bold text-[#F4F6FA]">
-                  <td className="py-3 pr-3 text-xs uppercase tracking-wider text-[#8FAFD4]">
+                <tr className="border-t-2 border-[#DCE8F5] bg-[#F5F8FC] font-bold text-[#142B4A]">
+                  <td className="py-3 pr-3 text-xs uppercase tracking-wider text-[#385B83]">
                     GT
                   </td>
-                  <td className="py-3 pr-3 text-xs text-[#A8B3C4]">
+                  <td className="py-3 pr-3 text-xs text-[#748197]">
                     {gt.orderCount} orders
                   </td>
-                  <td className="py-3 pr-3 text-xs text-[#DCE3EC]">
+                  <td className="py-3 pr-3 text-xs text-[#17263B]">
                     ₹10:{gt.tea10Count} &middot; ₹15:{gt.tea15Count} &middot; ₹20:{gt.tea20Count}
                   </td>
-                  <td className="py-3 pr-3 text-[#F4F6FA]">{gt.gathiyaPackets}</td>
-                  <td className="py-3 pr-3 text-[#F4F6FA]">{gt.wafersPackets}</td>
-                  <td className="py-3 text-right text-base text-[#55C99A]">
+                  <td className="py-3 pr-3 text-[#142B4A] tabular-nums">{gt.gathiyaPackets}</td>
+                  <td className="py-3 pr-3 text-[#142B4A] tabular-nums">{gt.wafersPackets}</td>
+                  <td className="py-3 text-right text-base text-[#269B70] tabular-nums">
                     ₹{gt.totalAmount}
                   </td>
                 </tr>

@@ -46,13 +46,13 @@ export function MemberKhataPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8FAFD4]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#385B83]">
             Personal Ledger
           </p>
-          <h2 className="text-2xl font-bold tracking-tight text-[#F4F6FA] mt-0.5">
+          <h2 className="text-2xl font-bold tracking-tight text-[#142B4A] mt-0.5">
             My Khata
           </h2>
-          <p className="text-xs text-[#A8B3C4] mt-1">
+          <p className="text-xs text-[#748197] mt-1">
             Daily, monthly, and all-time accepted tea &amp; snacks expenses.
           </p>
         </div>
@@ -65,7 +65,7 @@ export function MemberKhataPage() {
               setStartDate('');
               setEndDate('');
             }}
-            className="mp-input px-3 py-1.5 rounded-xl text-sm"
+            className="lg-input px-3 py-1.5 rounded-xl text-sm"
           />
           {(startDate || endDate) && (
             <Button
@@ -85,49 +85,49 @@ export function MemberKhataPage() {
       {error && <Alert type="error">{error}</Alert>}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card>
+        <Card elevated>
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-[11px] font-medium text-[#A8B3C4] uppercase tracking-wider">
+              <p className="text-[11px] font-medium text-[#748197] uppercase tracking-wider">
                 Today&apos;s Expense
               </p>
-              <p className="text-3xl font-bold tracking-tight text-[#F4F6FA] mt-1">
+              <p className="text-3xl font-bold tracking-tight text-[#142B4A] mt-1 tabular-nums">
                 ₹{data?.totals?.dailyExpense ?? 0}
               </p>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-[#FFFFFF0A] border border-[#FFFFFF18] flex items-center justify-center text-[#DCE3EC]">
+            <div className="w-11 h-11 rounded-xl bg-[#DCE8F5] border border-[#E4EAF2] flex items-center justify-center text-[#142B4A]">
               <IndianRupee className="w-5 h-5" strokeWidth={1.8} />
             </div>
           </div>
         </Card>
 
-        <Card>
+        <Card elevated>
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-[11px] font-medium text-[#A8B3C4] uppercase tracking-wider">
+              <p className="text-[11px] font-medium text-[#748197] uppercase tracking-wider">
                 Monthly ({month})
               </p>
-              <p className="text-3xl font-bold tracking-tight text-[#F4F6FA] mt-1">
+              <p className="text-3xl font-bold tracking-tight text-[#142B4A] mt-1 tabular-nums">
                 ₹{data?.totals?.monthlyExpense ?? 0}
               </p>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-[#FFFFFF0A] border border-[#FFFFFF18] flex items-center justify-center text-[#8FAFD4]">
+            <div className="w-11 h-11 rounded-xl bg-[#DCE8F5] border border-[#E4EAF2] flex items-center justify-center text-[#385B83]">
               <CalendarDays className="w-5 h-5" strokeWidth={1.8} />
             </div>
           </div>
         </Card>
 
-        <Card>
+        <Card glass elevated>
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-[11px] font-medium text-[#A8B3C4] uppercase tracking-wider">
+              <p className="text-[11px] font-medium text-[#748197] uppercase tracking-wider">
                 All-Time Total
               </p>
-              <p className="text-3xl font-bold tracking-tight text-[#55C99A] mt-1">
+              <p className="text-3xl font-bold tracking-tight text-[#269B70] mt-1 tabular-nums">
                 ₹{data?.totals?.allTimeExpense ?? 0}
               </p>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-[#FFFFFF0A] border border-[#FFFFFF18] flex items-center justify-center text-[#55C99A]">
+            <div className="w-11 h-11 rounded-xl bg-[#269B70]/12 border border-[#269B70]/25 flex items-center justify-center text-[#269B70]">
               <Wallet className="w-5 h-5" strokeWidth={1.8} />
             </div>
           </div>
@@ -135,6 +135,7 @@ export function MemberKhataPage() {
       </div>
 
       <Card
+        elevated
         title="Date-wise Expense History"
         subtitle="Only accepted orders are recorded in your Khata"
         action={
@@ -143,28 +144,28 @@ export function MemberKhataPage() {
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="mp-input px-2.5 py-1 rounded-lg text-xs"
+              className="lg-input px-2.5 py-1 rounded-lg text-xs"
             />
-            <span className="text-xs text-[#A8B3C4]">to</span>
+            <span className="text-xs text-[#748197]">to</span>
             <input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="mp-input px-2.5 py-1 rounded-lg text-xs"
+              className="lg-input px-2.5 py-1 rounded-lg text-xs"
             />
           </div>
         }
       >
         {(data?.history || []).length === 0 ? (
-          <div className="py-10 text-center text-sm text-[#A8B3C4]">
-            <Receipt className="w-8 h-8 mx-auto mb-2 text-[#8FAFD4]/50" />
+          <div className="py-10 text-center text-sm text-[#748197]">
+            <Receipt className="w-8 h-8 mx-auto mb-2 text-[#385B83]/45" />
             No recorded expenses for the selected period.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-[#FFFFFF14] text-[11px] font-semibold text-[#AAB7C8] uppercase tracking-wider">
+                <tr className="border-b border-[#E4EAF2] text-[11px] font-semibold text-[#385B83] uppercase tracking-wider">
                   <th className="py-3 pr-4">Date</th>
                   <th className="py-3 pr-4">Tea</th>
                   <th className="py-3 pr-4">Gathiya</th>
@@ -172,18 +173,18 @@ export function MemberKhataPage() {
                   <th className="py-3 text-right">Amount</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#FFFFFF10] text-sm">
+              <tbody className="divide-y divide-[#E4EAF2] text-sm">
                 {data.history.map((item) => (
-                  <tr key={item.id} className="hover:bg-[#FFFFFF05] transition-colors">
-                    <td className="py-3 pr-4 font-mono text-xs text-[#F4F6FA]">
+                  <tr key={item.id} className="hover:bg-[#F5F8FC] transition-colors">
+                    <td className="py-3 pr-4 font-mono text-xs text-[#17263B]">
                       {item.expense_date}
                     </td>
-                    <td className="py-3 pr-4 text-[#DCE3EC]">
+                    <td className="py-3 pr-4 text-[#17263B]">
                       {item.tea_price > 0 ? `₹${item.tea_price}` : 'None'}
                     </td>
-                    <td className="py-3 pr-4 text-[#A8B3C4]">{item.gathiya_qty} pkt</td>
-                    <td className="py-3 pr-4 text-[#A8B3C4]">{item.wafers_qty} pkt</td>
-                    <td className="py-3 text-right font-bold text-[#DCE3EC]">
+                    <td className="py-3 pr-4 text-[#748197]">{item.gathiya_qty} pkt</td>
+                    <td className="py-3 pr-4 text-[#748197]">{item.wafers_qty} pkt</td>
+                    <td className="py-3 text-right font-bold text-[#142B4A] tabular-nums">
                       ₹{item.amount}
                     </td>
                   </tr>

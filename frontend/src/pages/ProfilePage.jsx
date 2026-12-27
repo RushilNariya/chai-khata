@@ -71,28 +71,28 @@ export function ProfilePage() {
   return (
     <div className="space-y-6 max-w-2xl">
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8FAFD4]">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#385B83]">
           Account Settings
         </p>
-        <h2 className="text-2xl font-bold tracking-tight text-[#F4F6FA] mt-0.5">
+        <h2 className="text-2xl font-bold tracking-tight text-[#142B4A] mt-0.5">
           Profile &amp; Security
         </h2>
-        <p className="text-xs text-[#A8B3C4] mt-1">
+        <p className="text-xs text-[#748197] mt-1">
           Manage your display identity and security PIN.
         </p>
       </div>
 
-      <Card title="Profile Information" subtitle="Your Chai Khata identity">
-        <div className="mb-5 flex flex-wrap items-center gap-3.5 pb-4 border-b border-[#FFFFFF14]">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#F4F6FA] via-[#DCE3EC] to-[#8FAFD4] text-[#080F1E] flex items-center justify-center">
+      <Card elevated title="Profile Information" subtitle="Your Chai Khata identity">
+        <div className="mb-5 flex flex-wrap items-center gap-3.5 pb-4 border-b border-[#E4EAF2]">
+          <div className="w-12 h-12 rounded-2xl bg-[#142B4A] text-white flex items-center justify-center shadow-sm">
             <UserCircle className="w-6 h-6" strokeWidth={2} />
           </div>
           <div>
-            <p className="text-sm font-semibold text-[#F4F6FA]">{user?.name}</p>
-            <p className="text-xs text-[#8FAFD4] font-mono">@{user?.username}</p>
+            <p className="text-sm font-semibold text-[#142B4A]">{user?.name}</p>
+            <p className="text-xs text-[#385B83] font-mono">@{user?.username}</p>
           </div>
           <div className="ml-auto">
-            <Badge tone={user?.role === 'admin' ? 'platinum' : 'success'}>
+            <Badge tone={user?.role === 'admin' ? 'navy' : 'success'}>
               {user?.role}
             </Badge>
           </div>
@@ -105,7 +105,7 @@ export function ProfilePage() {
           <div>
             <label
               htmlFor="display-name"
-              className="block text-xs font-medium uppercase tracking-wider text-[#AAB7C8] mb-2"
+              className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-2"
             >
               Display Name
             </label>
@@ -116,7 +116,7 @@ export function ProfilePage() {
               onChange={(e) => setName(e.target.value)}
               maxLength={100}
               required
-              className="mp-input w-full px-3.5 py-2.5 rounded-xl text-sm"
+              className="lg-input w-full px-3.5 py-2.5 rounded-xl text-sm"
             />
           </div>
 
@@ -127,13 +127,13 @@ export function ProfilePage() {
         </form>
       </Card>
 
-      <Card title="Change Security PIN" subtitle="Keep your 4–6 digit PIN private">
+      <Card elevated title="Change Security PIN" subtitle="Keep your 4–6 digit PIN private">
         <form onSubmit={handlePinChange} className="space-y-4">
           {pinErr && <Alert type="error">{pinErr}</Alert>}
           {pinMsg && <Alert type="success">{pinMsg}</Alert>}
 
           <div>
-            <label className="block text-xs font-medium uppercase tracking-wider text-[#AAB7C8] mb-2">
+            <label className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-2">
               Current PIN
             </label>
             <input
@@ -144,13 +144,13 @@ export function ProfilePage() {
               onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, ''))}
               placeholder="••••"
               required
-              className="mp-input w-full px-3.5 py-2.5 rounded-xl text-sm tracking-[0.35em]"
+              className="lg-input w-full px-3.5 py-2.5 rounded-xl text-sm tracking-[0.35em]"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium uppercase tracking-wider text-[#AAB7C8] mb-2">
+              <label className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-2">
                 New PIN (4–6 digits)
               </label>
               <input
@@ -161,11 +161,11 @@ export function ProfilePage() {
                 onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
                 placeholder="••••"
                 required
-                className="mp-input w-full px-3.5 py-2.5 rounded-xl text-sm tracking-[0.35em]"
+                className="lg-input w-full px-3.5 py-2.5 rounded-xl text-sm tracking-[0.35em]"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium uppercase tracking-wider text-[#AAB7C8] mb-2">
+              <label className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-2">
                 Confirm New PIN
               </label>
               <input
@@ -176,7 +176,7 @@ export function ProfilePage() {
                 onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ''))}
                 placeholder="••••"
                 required
-                className="mp-input w-full px-3.5 py-2.5 rounded-xl text-sm tracking-[0.35em]"
+                className="lg-input w-full px-3.5 py-2.5 rounded-xl text-sm tracking-[0.35em]"
               />
             </div>
           </div>

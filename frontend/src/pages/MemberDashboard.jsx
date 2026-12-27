@@ -188,22 +188,22 @@ export function MemberDashboard() {
   return (
     <div className="space-y-5">
       {/* 1. My Current Outstanding Amount */}
-      <Card>
+      <Card glass elevated>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#8FAFD4]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#385B83]">
               My Current Outstanding
             </p>
-            <p className="text-4xl font-bold tracking-tight text-[#F4F6FA] mt-1">
+            <p className="text-4xl font-bold tracking-tight text-[#142B4A] mt-1 tabular-nums">
               ₹{data?.summary?.currentOutstanding ?? 0}
             </p>
-            <p className="text-xs text-[#A8B3C4] mt-1.5">
+            <p className="text-xs text-[#748197] mt-1.5">
               Previous: ₹{data?.summary?.openingBalance ?? 0} &middot; New Accepted: ₹
               {data?.summary?.newAcceptedExpenses ?? 0} &middot; Today Accepted: ₹
               {data?.summary?.todayAcceptedTotal ?? 0}
             </p>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-[#FFFFFF0A] border border-[#FFFFFF18] flex items-center justify-center text-[#55C99A]">
+          <div className="w-12 h-12 rounded-2xl bg-[#DCE8F5] border border-[#E4EAF2] flex items-center justify-center text-[#142B4A]">
             <Wallet className="w-6 h-6" strokeWidth={1.8} />
           </div>
         </div>
@@ -214,6 +214,7 @@ export function MemberDashboard() {
 
       {/* 2. Give Order (Multiple orders per day supported) */}
       <Card
+        elevated
         title={
           editingOrderId
             ? `Edit Pending Order #${String(editingOrderId).padStart(3, '0')}`
@@ -223,7 +224,7 @@ export function MemberDashboard() {
       >
         <form onSubmit={handleSubmitOrder} className="space-y-5">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-[#AAB7C8] mb-2">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[#748197] mb-2">
                 Tea
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -236,14 +237,14 @@ export function MemberDashboard() {
                       onClick={() => setTeaPrice(opt.value)}
                       className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                         selected
-                          ? 'mp-btn-platinum border-transparent'
-                          : 'bg-[#101C30]/75 text-[#F4F6FA] border-[#FFFFFF1A] hover:border-[#8FAFD4]/50'
+                          ? 'lg-btn-navy border-transparent'
+                          : 'bg-[#F5F8FC] text-[#17263B] border-[#E4EAF2] hover:border-[#385B83]/45 hover:bg-white'
                       }`}
                     >
                       <div className="text-base font-bold">{opt.priceText}</div>
                       <div
                         className={`text-[11px] ${
-                          selected ? 'text-[#080F1E]/80 font-medium' : 'text-[#A8B3C4]'
+                          selected ? 'text-white/80 font-medium' : 'text-[#748197]'
                         }`}
                       >
                         {opt.label}
@@ -256,7 +257,7 @@ export function MemberDashboard() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-[#AAB7C8] mb-2">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-[#748197] mb-2">
                   Gathiya (₹5 / pkt)
                 </label>
                 <div className="grid grid-cols-4 gap-2">
@@ -267,8 +268,8 @@ export function MemberDashboard() {
                       onClick={() => setGathiyaQty(qty)}
                       className={`py-2.5 rounded-xl border text-sm font-semibold transition-all cursor-pointer ${
                         gathiyaQty === qty
-                          ? 'mp-btn-platinum border-transparent'
-                          : 'bg-[#101C30]/75 text-[#DCE3EC] border-[#FFFFFF1A]'
+                          ? 'lg-btn-navy border-transparent'
+                          : 'bg-[#F5F8FC] text-[#17263B] border-[#E4EAF2] hover:border-[#385B83]/45 hover:bg-white'
                       }`}
                     >
                       {qty}
@@ -278,7 +279,7 @@ export function MemberDashboard() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-[#AAB7C8] mb-2">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-[#748197] mb-2">
                   Wafers (₹5 / pkt)
                 </label>
                 <div className="grid grid-cols-4 gap-2">
@@ -289,8 +290,8 @@ export function MemberDashboard() {
                       onClick={() => setWafersQty(qty)}
                       className={`py-2.5 rounded-xl border text-sm font-semibold transition-all cursor-pointer ${
                         wafersQty === qty
-                          ? 'mp-btn-platinum border-transparent'
-                          : 'bg-[#101C30]/75 text-[#DCE3EC] border-[#FFFFFF1A]'
+                          ? 'lg-btn-navy border-transparent'
+                          : 'bg-[#F5F8FC] text-[#17263B] border-[#E4EAF2] hover:border-[#385B83]/45 hover:bg-white'
                       }`}
                     >
                       {qty}
@@ -300,12 +301,12 @@ export function MemberDashboard() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-[#FFFFFF14]">
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-[#E4EAF2]">
               <div>
-                <p className="text-[11px] text-[#A8B3C4] uppercase tracking-wider">
+                <p className="text-[11px] text-[#748197] uppercase tracking-wider">
                   Order Total
                 </p>
-                <p className="text-2xl font-bold text-[#F4F6FA]">₹{calculatedTotal}</p>
+                <p className="text-2xl font-bold text-[#142B4A] tabular-nums">₹{calculatedTotal}</p>
               </div>
               <div className="flex gap-2">
                 {editingOrderId && (
@@ -332,19 +333,19 @@ export function MemberDashboard() {
             {pendingOrders.map((ord) => (
               <div
                 key={ord.id}
-                className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#101C30]/80 border border-[#E8B45B]/25"
+                className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#D99A35]/8 border border-[#D99A35]/28"
               >
                 <div className="flex items-center gap-3">
-                  <Clock className="w-4 h-4 text-[#E8B45B] shrink-0" />
+                  <Clock className="w-4 h-4 text-[#D99A35] shrink-0" />
                   <div>
-                    <p className="text-sm font-semibold text-[#F4F6FA]">
+                    <p className="text-sm font-semibold text-[#17263B]">
                       #{String(ord.id).padStart(3, '0')} &middot;{' '}
                       {ord.tea_price > 0 ? `₹${ord.tea_price} Tea` : 'No Tea'}
                       {ord.gathiya_qty > 0 ? ` + ${ord.gathiya_qty} Gathiya` : ''}
                       {ord.wafers_qty > 0 ? ` + ${ord.wafers_qty} Wafers` : ''}
                     </p>
-                    <p className="text-xs text-[#A8B3C4]">
-                      Total: <strong className="text-[#DCE3EC]">₹{ord.total_amount}</strong>
+                    <p className="text-xs text-[#748197]">
+                      Total: <strong className="text-[#142B4A]">₹{ord.total_amount}</strong>
                     </p>
                   </div>
                 </div>
@@ -371,12 +372,12 @@ export function MemberDashboard() {
       {/* 4. My Accepted / Rejected Order History */}
       <Card title="My Order History" subtitle="All your submitted orders">
         {orderHistory.length === 0 ? (
-          <p className="text-sm text-[#A8B3C4] py-4">No orders submitted yet.</p>
+          <p className="text-sm text-[#748197] py-4">No orders submitted yet.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-[#FFFFFF14] text-[11px] font-semibold text-[#AAB7C8] uppercase tracking-wider">
+                <tr className="border-b border-[#E4EAF2] text-[11px] font-semibold text-[#385B83] uppercase tracking-wider">
                   <th className="py-2.5 pr-3">Order</th>
                   <th className="py-2.5 pr-3">Date</th>
                   <th className="py-2.5 pr-3">Tea</th>
@@ -386,7 +387,7 @@ export function MemberDashboard() {
                   <th className="py-2.5 text-right">Amount</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#FFFFFF10]">
+              <tbody className="divide-y divide-[#E4EAF2]">
                 {visibleHistory.map((ord) => {
                   const tone =
                     ord.status === 'accepted'
@@ -395,22 +396,22 @@ export function MemberDashboard() {
                         ? 'danger'
                         : 'warning';
                   return (
-                    <tr key={ord.id} className="hover:bg-[#FFFFFF05]">
-                      <td className="py-2.5 pr-3 font-mono text-xs text-[#8FAFD4]">
+                    <tr key={ord.id} className="hover:bg-[#F5F8FC]">
+                      <td className="py-2.5 pr-3 font-mono text-xs text-[#385B83]">
                         #{String(ord.id).padStart(3, '0')}
                       </td>
-                      <td className="py-2.5 pr-3 font-mono text-xs text-[#F4F6FA]">
+                      <td className="py-2.5 pr-3 font-mono text-xs text-[#17263B]">
                         {ord.order_date}
                       </td>
-                      <td className="py-2.5 pr-3 text-[#DCE3EC]">
+                      <td className="py-2.5 pr-3 text-[#17263B]">
                         {ord.tea_price > 0 ? `₹${ord.tea_price}` : 'None'}
                       </td>
-                      <td className="py-2.5 pr-3 text-[#A8B3C4]">{ord.gathiya_qty}</td>
-                      <td className="py-2.5 pr-3 text-[#A8B3C4]">{ord.wafers_qty}</td>
+                      <td className="py-2.5 pr-3 text-[#748197]">{ord.gathiya_qty}</td>
+                      <td className="py-2.5 pr-3 text-[#748197]">{ord.wafers_qty}</td>
                       <td className="py-2.5 pr-3">
                         <Badge tone={tone}>{ord.status}</Badge>
                       </td>
-                      <td className="py-2.5 text-right font-bold text-[#DCE3EC]">
+                      <td className="py-2.5 text-right font-bold text-[#142B4A] tabular-nums">
                         ₹{ord.total_amount}
                       </td>
                     </tr>

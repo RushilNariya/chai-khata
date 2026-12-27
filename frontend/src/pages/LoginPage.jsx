@@ -61,43 +61,43 @@ export function LoginPage() {
     <div className="min-h-screen flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-7">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#F4F6FA] via-[#DCE3EC] to-[#8FAFD4] text-[#080F1E] flex items-center justify-center mx-auto shadow-lg mb-4">
+          <div className="w-14 h-14 rounded-2xl bg-[#142B4A] text-white flex items-center justify-center mx-auto shadow-[0_10px_24px_rgba(20,43,74,0.18)] mb-4">
             <Coffee className="w-7 h-7" strokeWidth={2.1} />
           </div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#8FAFD4] mb-1">
-            Midnight Platinum
+          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#385B83] mb-1">
+            PG Tea &amp; Snacks Khata
           </p>
-          <h1 className="text-2xl font-bold tracking-tight text-[#F4F6FA]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#142B4A]">
             Chai Khata
           </h1>
-          <p className="text-sm text-[#A8B3C4] mt-1">
+          <p className="text-sm text-[#748197] mt-1">
             Sign in with your member account and security PIN
           </p>
         </div>
 
-        <Card>
+        <Card glass>
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && <Alert type="error">{error}</Alert>}
 
             <div>
               <label
                 htmlFor="member-select"
-                className="block text-xs font-medium uppercase tracking-wider text-[#AAB7C8] mb-2"
+                className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-2"
               >
                 Member Account
               </label>
               <div className="relative">
-                <User className="w-4 h-4 text-[#8FAFD4] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <User className="w-4 h-4 text-[#385B83] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 {members.length > 0 ? (
                   <select
                     id="member-select"
                     value={selectedUsername}
                     onChange={(e) => setSelectedUsername(e.target.value)}
                     disabled={loadingMembers || submitting}
-                    className="mp-input w-full pl-10 pr-3 py-2.5 rounded-xl text-sm"
+                    className="lg-input w-full pl-10 pr-3 py-2.5 rounded-xl text-sm"
                   >
                     {members.map((m) => (
-                      <option key={m.id} value={m.username} className="bg-[#101C30] text-[#F4F6FA]">
+                      <option key={m.id} value={m.username} className="bg-white text-[#17263B]">
                         {m.name} ({m.role === 'admin' ? 'Admin' : 'Member'})
                       </option>
                     ))}
@@ -109,7 +109,7 @@ export function LoginPage() {
                     value={selectedUsername}
                     onChange={(e) => setSelectedUsername(e.target.value)}
                     placeholder="e.g. prince"
-                    className="mp-input w-full pl-10 pr-3 py-2.5 rounded-xl text-sm"
+                    className="lg-input w-full pl-10 pr-3 py-2.5 rounded-xl text-sm"
                   />
                 )}
               </div>
@@ -118,12 +118,12 @@ export function LoginPage() {
             <div>
               <label
                 htmlFor="pin-input"
-                className="block text-xs font-medium uppercase tracking-wider text-[#AAB7C8] mb-2"
+                className="block text-xs font-medium uppercase tracking-wider text-[#748197] mb-2"
               >
                 Security PIN (4–6 digits)
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-[#8FAFD4] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className="w-4 h-4 text-[#385B83] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="pin-input"
                   type="password"
@@ -134,7 +134,7 @@ export function LoginPage() {
                   onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
                   placeholder="••••"
                   required
-                  className="mp-input w-full pl-10 pr-3 py-2.5 rounded-xl text-sm tracking-[0.35em]"
+                  className="lg-input w-full pl-10 pr-3 py-2.5 rounded-xl text-sm tracking-[0.35em]"
                 />
               </div>
             </div>
@@ -151,29 +151,29 @@ export function LoginPage() {
           </form>
         </Card>
 
-        <div className="mt-5 flex flex-col items-center gap-2 text-xs text-[#A8B3C4]">
+        <div className="mt-5 flex flex-col items-center gap-2 text-xs text-[#748197]">
           <div className="flex items-center gap-2">
-            <Shield className="w-3.5 h-3.5 text-[#8FAFD4]" />
+            <Shield className="w-3.5 h-3.5 text-[#385B83]" />
             <span>
-              Default initial PIN: <span className="font-mono text-[#DCE3EC]">1234</span>
+              Default initial PIN: <span className="font-mono font-semibold text-[#142B4A]">1234</span>
             </span>
           </div>
           <button
             type="button"
             onClick={() => setShowServerCfg((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-[11px] text-[#8FAFD4] hover:text-[#DCE3EC] cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-[11px] text-[#385B83] hover:text-[#142B4A] cursor-pointer"
           >
             <Server className="w-3 h-3" />
             {showServerCfg ? 'Hide Server Endpoint' : 'Server Endpoint'}
           </button>
           {showServerCfg && (
-            <div className="w-full mt-2 p-3 rounded-xl bg-[#101C30]/80 border border-[#FFFFFF18] flex gap-2">
+            <div className="w-full mt-2 p-3 rounded-xl lg-glass flex gap-2">
               <input
                 type="url"
                 value={apiUrl}
                 onChange={(e) => setApiUrl(e.target.value)}
                 placeholder="https://your-api.onrender.com/api"
-                className="mp-input flex-1 px-2.5 py-1.5 rounded-lg text-xs"
+                className="lg-input flex-1 px-2.5 py-1.5 rounded-lg text-xs"
               />
               <Button
                 size="sm"
