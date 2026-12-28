@@ -148,6 +148,58 @@ router.get('/notifications', async (req, res, next) => {
       });
     }
 
+    if (req.user.role === 'admin') {
+      const adjResponses = await db.query(
+        `SELECT ap.id, ap.order_id, ap.status, ap.orig_total_amount, ap.prop_total_amount, ap.responded_at, m.name AS member_name
+         FROM order_adjustment_proposals ap
+         JOIN members m ON m.id = ap.member_id
+         WHERE ap.family_id = ? AND ap.status IN ('accepted', 'rejected')
+         ORDER BY ap.id DESC
+         LIMIT 10`,
+        [familyId]
+      );
+      for (const a of adjResponses) {
+        events.push({
+          id: `adj-resp-${a.status}-${a.id}`,
+          type: a.status === 'accepted' ? 'adjustment_accepted' : 'adjustment_rejected',
+          title: a.status === 'accepted' ? 'Adjustment Accepted' : 'Adjustment Rejected',
+          body:
+            a.status === 'accepted'
+              ? `${a.member_name} accepted order adjustment (₹${a.orig_total_amount} → ₹${a.prop_total_amount})`
+              : `${a.member_name} rejected order adjustment for #${String(a.order_id).padStart(3, '0')}`,
+          tab: 'admin',
+          timestamp: a.responded_at,
+        });
+      }
+    } else {
+      const myAdjustments = await db.query(
+        `SELECT id, order_id, status, prop_total_amount, explanation, created_at, updated_at
+         FROM order_adjustment_proposals
+         WHERE family_id = ? AND member_id = ? AND status IN ('pending', 'cancelled', 'replaced')
+         ORDER BY id DESC
+         LIMIT 10`,
+        [familyId, req.user.id]
+      );
+      for (const a of myAdjustments) {
+        events.push({
+          id: `adj-mem-${a.status}-${a.id}`,
+          type: `adjustment_${a.status}`,
+          title:
+            a.status === 'pending'
+              ? 'Order Adjustment Request'
+              : a.status === 'cancelled'
+                ? 'Adjustment Cancelled'
+                : 'Adjustment Replaced',
+          body:
+            a.status === 'pending'
+              ? `Admin requested a change to Order #${String(a.order_id).padStart(3, '0')}: ${a.explanation}`
+              : `Order #${String(a.order_id).padStart(3, '0')} adjustment was ${a.status}`,
+          tab: 'member',
+          timestamp: a.updated_at || a.created_at,
+        });
+      }
+    }
+
     const family = await db.get('SELECT sync_version FROM families WHERE id = ?', [familyId]);
     return res.json({
       syncVersion: Number(family?.sync_version || 1),

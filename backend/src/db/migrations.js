@@ -216,6 +216,68 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    id: '008_order_adjustment_proposals',
+    async up() {
+      if (db.type === 'postgres') {
+        await db.exec(`
+          CREATE TABLE IF NOT EXISTS order_adjustment_proposals (
+            id SERIAL PRIMARY KEY,
+            family_id INTEGER NOT NULL DEFAULT 1,
+            order_id INTEGER NOT NULL REFERENCES daily_orders(id) ON DELETE CASCADE,
+            member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            proposed_by INTEGER NOT NULL REFERENCES members(id),
+            version INTEGER NOT NULL DEFAULT 1,
+            orig_tea_price INTEGER NOT NULL,
+            orig_gathiya_qty INTEGER NOT NULL,
+            orig_wafers_qty INTEGER NOT NULL,
+            orig_total_amount INTEGER NOT NULL,
+            prop_tea_price INTEGER NOT NULL CHECK (prop_tea_price IN (0, 10, 15, 20)),
+            prop_gathiya_qty INTEGER NOT NULL CHECK (prop_gathiya_qty BETWEEN 0 AND 3),
+            prop_wafers_qty INTEGER NOT NULL CHECK (prop_wafers_qty BETWEEN 0 AND 3),
+            prop_total_amount INTEGER NOT NULL CHECK (prop_total_amount > 0),
+            explanation TEXT NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected', 'cancelled', 'replaced')),
+            responded_by INTEGER REFERENCES members(id),
+            responded_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+          CREATE INDEX IF NOT EXISTS idx_adj_order_status ON order_adjustment_proposals(order_id, status);
+          CREATE INDEX IF NOT EXISTS idx_adj_member_status ON order_adjustment_proposals(member_id, status);
+          CREATE INDEX IF NOT EXISTS idx_adj_family_status ON order_adjustment_proposals(family_id, status);
+        `);
+      } else {
+        await db.exec(`
+          CREATE TABLE IF NOT EXISTS order_adjustment_proposals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            family_id INTEGER NOT NULL DEFAULT 1,
+            order_id INTEGER NOT NULL REFERENCES daily_orders(id) ON DELETE CASCADE,
+            member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            proposed_by INTEGER NOT NULL REFERENCES members(id),
+            version INTEGER NOT NULL DEFAULT 1,
+            orig_tea_price INTEGER NOT NULL,
+            orig_gathiya_qty INTEGER NOT NULL,
+            orig_wafers_qty INTEGER NOT NULL,
+            orig_total_amount INTEGER NOT NULL,
+            prop_tea_price INTEGER NOT NULL CHECK (prop_tea_price IN (0, 10, 15, 20)),
+            prop_gathiya_qty INTEGER NOT NULL CHECK (prop_gathiya_qty BETWEEN 0 AND 3),
+            prop_wafers_qty INTEGER NOT NULL CHECK (prop_wafers_qty BETWEEN 0 AND 3),
+            prop_total_amount INTEGER NOT NULL CHECK (prop_total_amount > 0),
+            explanation TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected', 'cancelled', 'replaced')),
+            responded_by INTEGER REFERENCES members(id),
+            responded_at TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+          );
+          CREATE INDEX IF NOT EXISTS idx_adj_order_status ON order_adjustment_proposals(order_id, status);
+          CREATE INDEX IF NOT EXISTS idx_adj_member_status ON order_adjustment_proposals(member_id, status);
+          CREATE INDEX IF NOT EXISTS idx_adj_family_status ON order_adjustment_proposals(family_id, status);
+        `);
+      }
+    },
+  },
 ];
 
 async function runMigrations() {

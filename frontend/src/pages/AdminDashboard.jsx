@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CheckCheck, Coffee, RefreshCw, X } from 'lucide-react';
+import { Check, CheckCheck, Coffee, Edit3, RefreshCw, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { formatTimeIST, getTodayIST } from '../utils/date';
-import { Alert, Button, Card, Spinner } from '../components/ui/CommonUI';
+import { Alert, Badge, Button, Card, Spinner } from '../components/ui/CommonUI';
 
 function summarizeOrders(list) {
   return {
@@ -75,6 +75,13 @@ export function AdminDashboard() {
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [adjustOrder, setAdjustOrder] = useState(null);
+  const [propTeaPrice, setPropTeaPrice] = useState(10);
+  const [propGathiyaQty, setPropGathiyaQty] = useState(0);
+  const [propWafersQty, setPropWafersQty] = useState(0);
+  const [propExplanation, setPropExplanation] = useState('');
+  const [propReplaceExisting, setPropReplaceExisting] = useState(false);
+  const [propSubmitting, setPropSubmitting] = useState(false);
   const syncVersionRef = useRef(null);
 
   const loadAll = useCallback(
@@ -218,6 +225,56 @@ export function AdminDashboard() {
       setError(err.message || 'Failed to accept all pending orders');
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const openAdjustModal = (order, replaceExisting = false) => {
+    setAdjustOrder(order);
+    setPropTeaPrice(Number(order.tea_price));
+    setPropGathiyaQty(Number(order.gathiya_qty));
+    setPropWafersQty(Number(order.wafers_qty));
+    setPropExplanation('');
+    setPropReplaceExisting(replaceExisting);
+  };
+
+  const handleSubmitAdjustment = async (e) => {
+    e.preventDefault();
+    if (!adjustOrder) return;
+    setError('');
+    setFeedback('');
+    setPropSubmitting(true);
+    try {
+      const res = await apiRequest(`/admin/orders/${adjustOrder.id}/adjustments`, {
+        method: 'POST',
+        body: JSON.stringify({
+          tea_price: propTeaPrice,
+          gathiya_qty: propGathiyaQty,
+          wafers_qty: propWafersQty,
+          explanation: propExplanation,
+          replaceExisting: propReplaceExisting,
+        }),
+      });
+      setFeedback(res.message || 'Adjustment proposal sent for Member approval.');
+      setAdjustOrder(null);
+      await loadAll(true);
+    } catch (err) {
+      setError(err.message || 'Failed to submit adjustment proposal');
+    } finally {
+      setPropSubmitting(false);
+    }
+  };
+
+  const handleCancelProposal = async (proposalId) => {
+    setError('');
+    setFeedback('');
+    try {
+      const res = await apiRequest(`/admin/adjustments/${proposalId}/cancel`, {
+        method: 'POST',
+      });
+      setFeedback(res.message || 'Adjustment proposal cancelled.');
+      await loadAll(true);
+    } catch (err) {
+      setError(err.message || 'Failed to cancel proposal');
     }
   };
 
@@ -371,7 +428,7 @@ export function AdminDashboard() {
                   <p className="text-xs text-[#748197]">
                     {o.tea_price > 0 ? `₹${o.tea_price} Tea` : 'No Tea'} · Gathiya: {o.gathiya_qty} · Wafers: {o.wafers_qty}
                   </p>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
                     <Button
                       size="sm"
                       onClick={() => handleOrderAction(o.id, 'accept')}
@@ -379,6 +436,15 @@ export function AdminDashboard() {
                     >
                       <Check className="w-3.5 h-3.5" />
                       Accept
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => openAdjustModal(o)}
+                      className="w-full"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      Adjust
                     </Button>
                     <Button
                       variant="danger"
@@ -442,6 +508,14 @@ export function AdminDashboard() {
                           >
                             <Check className="w-3.5 h-3.5" />
                             Accept
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => openAdjustModal(o)}
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            Adjust
                           </Button>
                           <Button
                             variant="danger"
@@ -527,9 +601,18 @@ export function AdminDashboard() {
                       {o.tea_price > 0 ? `₹${o.tea_price} Tea` : 'No Tea'} · Gathiya {o.gathiya_qty} · Wafers {o.wafers_qty}
                     </p>
                   </div>
-                  <span className="font-bold text-sm text-[#142B4A] tabular-nums shrink-0">
-                    ₹{o.total_amount}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-bold text-sm text-[#142B4A] tabular-nums">
+                      ₹{o.total_amount}
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => openAdjustModal(o)}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
                 </div>
               ))}
               <MobileOrderSummaryBox
@@ -548,7 +631,8 @@ export function AdminDashboard() {
                     <th className="py-2.5 pr-3">Tea</th>
                     <th className="py-2.5 pr-3">Gathiya</th>
                     <th className="py-2.5 pr-3">Wafers</th>
-                    <th className="py-2.5 text-right">Amount</th>
+                    <th className="py-2.5 pr-3">Amount</th>
+                    <th className="py-2.5 text-right">Adjust</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4EAF2]">
@@ -570,8 +654,18 @@ export function AdminDashboard() {
                       </td>
                       <td className="py-2.5 pr-3 text-[#748197]">{o.gathiya_qty}</td>
                       <td className="py-2.5 pr-3 text-[#748197]">{o.wafers_qty}</td>
-                      <td className="py-2.5 text-right font-bold text-[#142B4A] tabular-nums">
+                      <td className="py-2.5 pr-3 font-bold text-[#142B4A] tabular-nums">
                         ₹{o.total_amount}
+                      </td>
+                      <td className="py-2.5 text-right">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => openAdjustModal(o)}
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Adjust
+                        </Button>
                       </td>
                     </tr>
                   ))}
@@ -589,9 +683,10 @@ export function AdminDashboard() {
                     </td>
                     <td className="py-3 pr-3 text-[#142B4A] tabular-nums">{gt.gathiyaPackets}</td>
                     <td className="py-3 pr-3 text-[#142B4A] tabular-nums">{gt.wafersPackets}</td>
-                    <td className="py-3 text-right text-base text-[#269B70] tabular-nums">
+                    <td className="py-3 pr-3 text-base text-[#269B70] tabular-nums">
                       ₹{gt.totalAmount}
                     </td>
+                    <td />
                   </tr>
                 </tfoot>
               </table>
@@ -599,6 +694,204 @@ export function AdminDashboard() {
           </>
         )}
       </Card>
+
+      {/* 3. Order Adjustment Proposals & History */}
+      {(ordersData?.adjustments || []).length > 0 && (
+        <Card
+          elevated
+          title="Order Adjustment Proposals"
+          subtitle="Member approval status and audit history for order adjustments"
+        >
+          <div className="space-y-2.5">
+            {(ordersData?.adjustments || []).map((p) => {
+              const matchingOrder = (ordersData?.orders || []).find((o) => o.id === p.order_id);
+              return (
+                <div
+                  key={p.id}
+                  className="p-3.5 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-[#385B83]">
+                        Order #{String(p.order_id).padStart(3, '0')} · v{p.version}
+                      </span>
+                      <span className="font-semibold text-sm text-[#17263B]">
+                        {p.member_name}
+                      </span>
+                      <Badge
+                        tone={
+                          p.status === 'pending'
+                            ? 'warning'
+                            : p.status === 'accepted'
+                              ? 'success'
+                              : p.status === 'rejected'
+                                ? 'error'
+                                : 'neutral'
+                        }
+                      >
+                        {p.status === 'pending' ? 'Awaiting Member Approval' : p.status}
+                      </Badge>
+                    </div>
+                    <span className="text-[11px] text-[#748197]">
+                      {p.order_date} · {formatTimeIST(p.created_at)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#17263B]">
+                    Original: ₹{p.orig_total_amount} ({p.orig_tea_price > 0 ? `₹${p.orig_tea_price} Tea` : 'No Tea'}, G:{p.orig_gathiya_qty}, W:{p.orig_wafers_qty}) → Proposed: <strong>₹{p.prop_total_amount}</strong> ({p.prop_tea_price > 0 ? `₹${p.prop_tea_price} Tea` : 'No Tea'}, G:{p.prop_gathiya_qty}, W:{p.prop_wafers_qty})
+                  </p>
+                  <p className="text-xs text-[#748197]">
+                    Explanation: {p.explanation}
+                  </p>
+                  {p.status === 'pending' && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {matchingOrder && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => openAdjustModal(matchingOrder, true)}
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Replace Proposal
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => handleCancelProposal(p.id)}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Cancel Proposal
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      {/* Order Adjustment Modal */}
+      {adjustOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#142B4A]/35 backdrop-blur-xs">
+          <div className="w-full max-w-md">
+            <Card
+              className="lg-3d-card !border-[#DCE8F5]"
+              title={
+                propReplaceExisting
+                  ? `Replace Proposal for Order #${String(adjustOrder.id).padStart(3, '0')}`
+                  : `Propose Adjustment for Order #${String(adjustOrder.id).padStart(3, '0')}`
+              }
+              subtitle={`${adjustOrder.member_name} · Current Total: ₹${adjustOrder.total_amount}`}
+            >
+              <form onSubmit={handleSubmitAdjustment} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#748197] mb-1.5">
+                    Proposed Tea
+                  </label>
+                  <div className="grid grid-cols-4 gap-2">
+                    {[0, 10, 15, 20].map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setPropTeaPrice(v)}
+                        className={`py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+                          propTeaPrice === v
+                            ? 'lg-btn-navy border-transparent'
+                            : 'bg-[#F5F8FC] text-[#17263B] border-[#E4EAF2]'
+                        }`}
+                      >
+                        {v === 0 ? 'None' : `₹${v}`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#748197] mb-1.5">
+                      Gathiya (₹5)
+                    </label>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[0, 1, 2, 3].map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => setPropGathiyaQty(q)}
+                          className={`py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+                            propGathiyaQty === q
+                              ? 'lg-btn-navy border-transparent'
+                              : 'bg-[#F5F8FC] text-[#17263B] border-[#E4EAF2]'
+                          }`}
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#748197] mb-1.5">
+                      Wafers (₹5)
+                    </label>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[0, 1, 2, 3].map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => setPropWafersQty(q)}
+                          className={`py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+                            propWafersQty === q
+                              ? 'lg-btn-navy border-transparent'
+                              : 'bg-[#F5F8FC] text-[#17263B] border-[#E4EAF2]'
+                          }`}
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-[#F5F8FC] border border-[#DCE8F5] flex items-center justify-between text-xs">
+                  <span className="text-[#748197]">Proposed Final Amount</span>
+                  <span className="font-bold text-sm text-[#142B4A] tabular-nums">
+                    ₹{propTeaPrice + propGathiyaQty * 5 + propWafersQty * 5}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#748197] mb-1.5">
+                    Mandatory Explanation
+                  </label>
+                  <textarea
+                    rows={2}
+                    required
+                    minLength={3}
+                    value={propExplanation}
+                    onChange={(e) => setPropExplanation(e.target.value)}
+                    placeholder="e.g. Shopkeeper only had 1 wafer packet left"
+                    className="lg-input w-full px-3 py-2 rounded-xl text-sm"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Button type="submit" loading={propSubmitting} className="flex-1">
+                    Send for Member Approval
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setAdjustOrder(null)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

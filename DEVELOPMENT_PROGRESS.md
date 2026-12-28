@@ -299,3 +299,20 @@
 - Moved `pushNotificationActionPerformed` listener to top-level `AppContent` in `frontend/src/App.jsx`, waiting for `loading === false` and authentication before navigating, preserving pending navigation across expired-session login, and guarding `effectiveTab` so unknown tabs always fall back to the role's default dashboard.
 - Standardized all backend FCM payloads (`orders.js`, `admin.js`, `member.js`, `khata.js`, `auth.js`) with structured `type`, `target`, and real database IDs (`orderId`, `claimId`, `requestId`).
 - Wired `ck:notification-nav` refresh listeners in `AdminDashboard.jsx`, `AdminFinancePage.jsx`, and `MemberDashboard.jsx`.
+
+---
+
+## EPIC 9 — Member Approval for Admin Order Adjustments (2026-12-28)
+
+### Implemented
+- **Migration `008_order_adjustment_proposals`** (`backend/src/db/migrations.js`, `schema.js`): Tracks `version`, original order snapshot (`orig_*`), proposed order (`prop_*`), mandatory `explanation`, `status` (`pending`, `accepted`, `rejected`, `cancelled`, `replaced`), and responder timestamps.
+- **Backend APIs:**
+  - `POST /api/admin/orders/:id/adjustments`: Admin proposes an adjustment (with mandatory explanation and optional `replaceExisting`); notifies Member via FCM (`ORDER_ADJUSTMENT_PROPOSED` / `ORDER_ADJUSTMENT_REPLACED`).
+  - `POST /api/admin/adjustments/:proposalId/cancel`: Admin cancels a pending proposal; notifies Member (`ORDER_ADJUSTMENT_CANCELLED`).
+  - `POST /api/orders/adjustments/:proposalId/accept`: Order owner accepts (version-checked, atomic transaction updating `daily_orders` + existing `expenses` row without duplicate records); notifies Admin (`ADJUSTMENT_ACCEPTED`).
+  - `POST /api/orders/adjustments/:proposalId/reject`: Order owner rejects (original order and accounting unchanged); notifies Admin (`ADJUSTMENT_REJECTED`).
+- **Frontend UI:**
+  - `MemberDashboard.jsx`: Dedicated **Approval Requests** section showing original vs proposed order, amount difference, Admin explanation, status (`Awaiting Member Approval`), explicit confirmation before **Accept Changes** / **Reject Changes**, and adjustment history.
+  - `AdminDashboard.jsx`: **Adjust** button on pending & accepted orders, proposal modal, and **Order Adjustment Proposals** audit history card with **Replace Proposal** and **Cancel Proposal** actions.
+  - `notificationNav.js`: Added routing for `ORDER_ADJUSTMENT_PROPOSED`, `ORDER_ADJUSTMENT_CANCELLED`, `ORDER_ADJUSTMENT_REPLACED`, `ADJUSTMENT_ACCEPTED`, and `ADJUSTMENT_REJECTED`.
+- **Verification:** `41/41` backend tests passing (`epic9_adjustments.test.js` added).

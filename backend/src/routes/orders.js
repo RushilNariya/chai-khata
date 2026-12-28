@@ -312,4 +312,238 @@ router.delete('/:id', async (req, res, next) => {
   }
 });
 
+/**
+ * POST /api/orders/adjustments/:proposalId/accept
+ * Member accepts an Admin-proposed order adjustment.
+ */
+router.post('/adjustments/:proposalId/accept', async (req, res, next) => {
+  try {
+    const proposalId = Number(req.params.proposalId);
+    if (!Number.isInteger(proposalId) || proposalId <= 0) {
+      return res.status(400).json({ error: 'Invalid proposal ID' });
+    }
+
+    const expectedVersion =
+      req.body?.version !== undefined ? Number(req.body.version) : null;
+    const familyId = req.user.familyId;
+
+    const result = await db.transaction(async (tx) => {
+      const proposal = await tx.get(
+        `SELECT ap.*, o.status AS order_status, o.order_date
+         FROM order_adjustment_proposals ap
+         JOIN daily_orders o ON o.id = ap.order_id
+         WHERE ap.id = ? AND ap.family_id = ?`,
+        [proposalId, familyId]
+      );
+      if (!proposal) {
+        const anyProp = await tx.get(
+          'SELECT id FROM order_adjustment_proposals WHERE id = ?',
+          [proposalId]
+        );
+        if (anyProp) {
+          return { status: 403, error: 'You are not authorized to respond to this proposal.' };
+        }
+        return { status: 404, error: 'Adjustment proposal not found' };
+      }
+      if (proposal.member_id !== req.user.id) {
+        return { status: 403, error: 'You can only approve adjustments for your own orders.' };
+      }
+      if (
+        proposal.status !== 'pending' ||
+        (expectedVersion !== null && expectedVersion !== Number(proposal.version))
+      ) {
+        return {
+          status: 409,
+          error: 'This proposal is outdated or already resolved. Please refresh the order.',
+        };
+      }
+
+      const latestPending = await tx.get(
+        `SELECT id, version FROM order_adjustment_proposals
+         WHERE order_id = ? AND status = 'pending'
+         ORDER BY version DESC LIMIT 1`,
+        [proposal.order_id]
+      );
+      if (!latestPending || latestPending.id !== proposal.id) {
+        return {
+          status: 409,
+          error: 'This proposal is outdated. Please refresh the order.',
+        };
+      }
+
+      const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
+      const updProp = await tx.run(
+        `UPDATE order_adjustment_proposals
+         SET status = 'accepted', responded_by = ?, responded_at = ${nowExpr}, updated_at = ${nowExpr}
+         WHERE id = ? AND member_id = ? AND status = 'pending'`,
+        [req.user.id, proposalId, req.user.id]
+      );
+      if (updProp.changes !== 1) {
+        return {
+          status: 409,
+          error: 'This proposal is outdated or already resolved. Please refresh the order.',
+        };
+      }
+
+      await tx.run(
+        `UPDATE daily_orders
+         SET tea_price = ?, gathiya_qty = ?, wafers_qty = ?, total_amount = ?, updated_at = ${nowExpr}
+         WHERE id = ? AND family_id = ?`,
+        [
+          proposal.prop_tea_price,
+          proposal.prop_gathiya_qty,
+          proposal.prop_wafers_qty,
+          proposal.prop_total_amount,
+          proposal.order_id,
+          familyId,
+        ]
+      );
+
+      if (proposal.order_status === 'accepted') {
+        await tx.run(
+          `UPDATE expenses
+           SET tea_price = ?, gathiya_qty = ?, wafers_qty = ?, amount = ?
+           WHERE order_id = ? AND family_id = ?`,
+          [
+            proposal.prop_tea_price,
+            proposal.prop_gathiya_qty,
+            proposal.prop_wafers_qty,
+            proposal.prop_total_amount,
+            proposal.order_id,
+            familyId,
+          ]
+        );
+      }
+
+      await bumpFamilySyncVersion(tx, familyId);
+      const updatedProposal = await tx.get(
+        'SELECT * FROM order_adjustment_proposals WHERE id = ?',
+        [proposalId]
+      );
+      const updatedOrder = await tx.get('SELECT * FROM daily_orders WHERE id = ?', [
+        proposal.order_id,
+      ]);
+
+      return { status: 200, proposal: updatedProposal, order: updatedOrder };
+    });
+
+    if (result.error) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    if (result.order?.status === 'accepted') {
+      const { triggerBackgroundSync } = require('../services/googleSheets');
+      triggerBackgroundSync();
+    }
+
+    void sendPushToAdmins(familyId, {
+      title: 'Order Adjustment Accepted ✓',
+      body: `${req.user.name} accepted your order adjustment (₹${result.proposal.orig_total_amount} → ₹${result.proposal.prop_total_amount}).`,
+      data: {
+        type: 'ADJUSTMENT_ACCEPTED',
+        target: 'admin-orders',
+        orderId: result.proposal.order_id,
+        proposalId: result.proposal.id,
+      },
+    }).catch(() => {});
+
+    return res.json({
+      message: 'Order adjustment accepted and applied.',
+      proposal: result.proposal,
+      order: result.order,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/orders/adjustments/:proposalId/reject
+ * Member rejects an Admin-proposed order adjustment; original order & accounting stay unchanged.
+ */
+router.post('/adjustments/:proposalId/reject', async (req, res, next) => {
+  try {
+    const proposalId = Number(req.params.proposalId);
+    if (!Number.isInteger(proposalId) || proposalId <= 0) {
+      return res.status(400).json({ error: 'Invalid proposal ID' });
+    }
+
+    const expectedVersion =
+      req.body?.version !== undefined ? Number(req.body.version) : null;
+    const familyId = req.user.familyId;
+
+    const result = await db.transaction(async (tx) => {
+      const proposal = await tx.get(
+        'SELECT * FROM order_adjustment_proposals WHERE id = ? AND family_id = ?',
+        [proposalId, familyId]
+      );
+      if (!proposal) {
+        const anyProp = await tx.get(
+          'SELECT id FROM order_adjustment_proposals WHERE id = ?',
+          [proposalId]
+        );
+        if (anyProp) {
+          return { status: 403, error: 'You are not authorized to respond to this proposal.' };
+        }
+        return { status: 404, error: 'Adjustment proposal not found' };
+      }
+      if (proposal.member_id !== req.user.id) {
+        return { status: 403, error: 'You can only reject adjustments for your own orders.' };
+      }
+      if (
+        proposal.status !== 'pending' ||
+        (expectedVersion !== null && expectedVersion !== Number(proposal.version))
+      ) {
+        return {
+          status: 409,
+          error: 'This proposal is outdated or already resolved. Please refresh the order.',
+        };
+      }
+
+      const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
+      const updProp = await tx.run(
+        `UPDATE order_adjustment_proposals
+         SET status = 'rejected', responded_by = ?, responded_at = ${nowExpr}, updated_at = ${nowExpr}
+         WHERE id = ? AND member_id = ? AND status = 'pending'`,
+        [req.user.id, proposalId, req.user.id]
+      );
+      if (updProp.changes !== 1) {
+        return {
+          status: 409,
+          error: 'This proposal is outdated or already resolved. Please refresh the order.',
+        };
+      }
+
+      await bumpFamilySyncVersion(tx, familyId);
+      const updatedProposal = await tx.get(
+        'SELECT * FROM order_adjustment_proposals WHERE id = ?',
+        [proposalId]
+      );
+      return { status: 200, proposal: updatedProposal };
+    });
+
+    if (result.error) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    void sendPushToAdmins(familyId, {
+      title: 'Order Adjustment Rejected',
+      body: `${req.user.name} rejected your order adjustment proposal. Original order unchanged.`,
+      data: {
+        type: 'ADJUSTMENT_REJECTED',
+        target: 'admin-orders',
+        orderId: result.proposal.order_id,
+        proposalId: result.proposal.id,
+      },
+    }).catch(() => {});
+
+    return res.json({
+      message: 'Adjustment rejected. Your original order remains unchanged.',
+      proposal: result.proposal,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 module.exports = router;

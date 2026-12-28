@@ -42,6 +42,8 @@ export function MemberDashboard() {
   });
   const [upiRef, setUpiRef] = useState('');
   const [claimingPay, setClaimingPay] = useState(false);
+  const [confirmProposal, setConfirmProposal] = useState(null);
+  const [proposalBusy, setProposalBusy] = useState(false);
   const syncVersionRef = useRef(null);
 
   const loadDashboard = useCallback(async (silent = false) => {
@@ -104,6 +106,38 @@ export function MemberDashboard() {
     () => orderHistory.slice(0, historyLimit),
     [orderHistory, historyLimit]
   );
+  const adjustmentProposals = data?.adjustmentProposals || [];
+  const pendingApprovals = useMemo(
+    () => adjustmentProposals.filter((p) => p.status === 'pending'),
+    [adjustmentProposals]
+  );
+  const pastApprovals = useMemo(
+    () => adjustmentProposals.filter((p) => p.status !== 'pending').slice(0, 10),
+    [adjustmentProposals]
+  );
+
+  const handleProposalDecision = async () => {
+    if (!confirmProposal) return;
+    const { proposal, action } = confirmProposal;
+    setError('');
+    setFeedback('');
+    setProposalBusy(true);
+    try {
+      const res = await apiRequest(`/orders/adjustments/${proposal.id}/${action}`, {
+        method: 'POST',
+        body: JSON.stringify({ version: proposal.version }),
+      });
+      setFeedback(res.message || `Adjustment ${action}ed.`);
+      setConfirmProposal(null);
+      await loadDashboard(true);
+    } catch (err) {
+      setError(err.message || `Failed to ${action} adjustment`);
+      setConfirmProposal(null);
+      await loadDashboard(true);
+    } finally {
+      setProposalBusy(false);
+    }
+  };
 
   const startEditing = (ord) => {
     if (ord.status !== 'pending') return;
@@ -336,6 +370,170 @@ export function MemberDashboard() {
 
       {error && <Alert type="error">{error}</Alert>}
       {feedback && <Alert type="success">{feedback}</Alert>}
+
+      {/* Approval Requests for Admin Order Adjustments */}
+      {adjustmentProposals.length > 0 && (
+        <Card
+          elevated
+          title={`Approval Requests (${pendingApprovals.length} pending)`}
+          subtitle="Review order changes proposed by Admin before they affect your balance"
+        >
+          {pendingApprovals.length === 0 ? (
+            <p className="text-xs text-[#748197] py-1">
+              No pending approval requests right now.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {pendingApprovals.map((p) => {
+                const diff = Number(p.prop_total_amount) - Number(p.orig_total_amount);
+                const diffText = diff >= 0 ? `+₹${diff}` : `-₹${Math.abs(diff)}`;
+                return (
+                  <div
+                    key={p.id}
+                    className="p-3.5 rounded-xl bg-[#F5F8FC] border border-[#DCE8F5] space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-[#385B83]">
+                          Order #{String(p.order_id).padStart(3, '0')} · v{p.version}
+                        </span>
+                        <Badge tone="warning">Awaiting Member Approval</Badge>
+                      </div>
+                      <span className="text-[11px] text-[#748197]">
+                        {p.order_date} · {formatTimeIST(p.created_at)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                      <div className="p-2.5 rounded-lg bg-white border border-[#E4EAF2]">
+                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#748197]">
+                          Original Confirmed Order
+                        </span>
+                        <p className="font-semibold text-[#17263B] mt-1">
+                          {p.orig_tea_price > 0 ? `₹${p.orig_tea_price} Tea` : 'No Tea'} · Gathiya{' '}
+                          {p.orig_gathiya_qty} · Wafers {p.orig_wafers_qty}
+                        </p>
+                        <p className="font-bold text-sm text-[#142B4A] mt-0.5 tabular-nums">
+                          ₹{p.orig_total_amount}
+                        </p>
+                      </div>
+
+                      <div className="p-2.5 rounded-lg bg-white border border-[#385B83]/35">
+                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#385B83]">
+                          Admin&apos;s Proposed Order
+                        </span>
+                        <p className="font-semibold text-[#17263B] mt-1">
+                          {p.prop_tea_price > 0 ? `₹${p.prop_tea_price} Tea` : 'No Tea'} · Gathiya{' '}
+                          {p.prop_gathiya_qty} · Wafers {p.prop_wafers_qty}
+                        </p>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="font-bold text-sm text-[#142B4A] tabular-nums">
+                            ₹{p.prop_total_amount}
+                          </span>
+                          <span
+                            className={`text-xs font-bold tabular-nums ${
+                              diff > 0 ? 'text-[#D65D69]' : 'text-[#269B70]'
+                            }`}
+                          >
+                            ({diffText})
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-white/80 border border-[#E4EAF2] text-xs text-[#17263B]">
+                      <span className="font-semibold text-[#385B83]">Admin Explanation: </span>
+                      {p.explanation}
+                    </div>
+
+                    {confirmProposal?.proposal?.id === p.id ? (
+                      <div className="p-3 rounded-xl bg-white border border-[#DCE8F5] space-y-2.5">
+                        <p className="text-xs font-semibold text-[#142B4A]">
+                          {confirmProposal.action === 'accept'
+                            ? `Confirm ACCEPTING this adjustment? Your order and balance will update to ₹${p.prop_total_amount}.`
+                            : 'Confirm REJECTING this adjustment? Your original order and balance will remain unchanged.'}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            variant={confirmProposal.action === 'accept' ? 'primary' : 'danger'}
+                            loading={proposalBusy}
+                            onClick={handleProposalDecision}
+                          >
+                            Confirm {confirmProposal.action === 'accept' ? 'Accept' : 'Reject'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={proposalBusy}
+                            onClick={() => setConfirmProposal(null)}
+                          >
+                            Back
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => setConfirmProposal({ proposal: p, action: 'accept' })}
+                          className="w-full"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          Accept Changes
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => setConfirmProposal({ proposal: p, action: 'reject' })}
+                          className="w-full"
+                        >
+                          Reject Changes
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {pastApprovals.length > 0 && (
+            <div className="mt-4 pt-3 border-t border-[#E4EAF2] space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#748197]">
+                Adjustment History
+              </p>
+              {pastApprovals.map((p) => (
+                <div
+                  key={p.id}
+                  className="p-2.5 rounded-lg bg-[#F5F8FC] border border-[#E4EAF2] flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <span className="font-mono text-[#385B83] mr-1.5">
+                      #{String(p.order_id).padStart(3, '0')} v{p.version}
+                    </span>
+                    <span className="font-medium text-[#17263B]">
+                      ₹{p.orig_total_amount} → ₹{p.prop_total_amount}
+                    </span>
+                    <span className="text-[#748197] ml-1.5">· {p.explanation}</span>
+                  </div>
+                  <Badge
+                    tone={
+                      p.status === 'accepted'
+                        ? 'success'
+                        : p.status === 'rejected'
+                          ? 'error'
+                          : 'neutral'
+                    }
+                  >
+                    {p.status}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
 
       {/* 2. Give Order (Multiple orders per day supported) */}
       <Card

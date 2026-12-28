@@ -13,6 +13,7 @@ export function resolveNotificationDestination(rawData, isAdmin = false) {
   const target = String(data.target || '').toLowerCase();
 
   const orderId = data.orderId ? Number(data.orderId) : null;
+  const proposalId = data.proposalId ? Number(data.proposalId) : null;
   const claimId = data.claimId ? Number(data.claimId) : null;
   const requestId = data.requestId ? Number(data.requestId) : null;
   const orderDate = typeof data.orderDate === 'string' ? data.orderDate : null;
@@ -23,11 +24,20 @@ export function resolveNotificationDestination(rawData, isAdmin = false) {
     case 'ORDER_SUBMITTED':
       resolved = { tab: 'admin', roleRequired: 'admin', section: 'pending-orders' };
       break;
+    case 'ADJUSTMENT_ACCEPTED':
+    case 'ADJUSTMENT_REJECTED':
+      resolved = { tab: 'admin', roleRequired: 'admin', section: 'adjustments' };
+      break;
     case 'FORGOT_PIN_REQUEST':
       resolved = { tab: 'admin', roleRequired: 'admin', section: 'pin-requests' };
       break;
     case 'PAYMENT_CLAIM_SUBMITTED':
       resolved = { tab: 'finance', roleRequired: 'admin', section: 'payment-claims' };
+      break;
+    case 'ORDER_ADJUSTMENT_PROPOSED':
+    case 'ORDER_ADJUSTMENT_CANCELLED':
+    case 'ORDER_ADJUSTMENT_REPLACED':
+      resolved = { tab: 'member', roleRequired: 'any', section: 'approvals' };
       break;
     case 'ORDER_ACCEPTED':
     case 'ORDER_REJECTED':
@@ -55,6 +65,8 @@ export function resolveNotificationDestination(rawData, isAdmin = false) {
       resolved = { tab: 'finance', roleRequired: 'admin', section: 'payment-claims' };
     } else if (target === 'member-orders') {
       resolved = { tab: 'member', roleRequired: 'any', section: 'orders' };
+    } else if (target === 'member-approvals') {
+      resolved = { tab: 'member', roleRequired: 'any', section: 'approvals' };
     } else if (target === 'member-khata') {
       resolved = { tab: 'member', roleRequired: 'any', section: 'balance' };
     } else if (target === 'login') {
@@ -70,6 +82,7 @@ export function resolveNotificationDestination(rawData, isAdmin = false) {
       roleRequired: 'any',
       section: null,
       orderId,
+      proposalId,
       claimId,
       requestId,
       orderDate,
@@ -86,6 +99,7 @@ export function resolveNotificationDestination(rawData, isAdmin = false) {
     roleRequired: resolved.roleRequired,
     section: resolved.section,
     orderId,
+    proposalId,
     claimId,
     requestId,
     orderDate,

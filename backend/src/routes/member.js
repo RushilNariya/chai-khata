@@ -35,6 +35,7 @@ router.get('/dashboard', async (req, res, next) => {
       monthRow,
       dayRow,
       pendingClaimRow,
+      adjustmentProposals,
     ] = await Promise.all([
       db.get('SELECT opening_balance FROM members WHERE id = ?', [req.user.id]),
       db.get('SELECT sync_version, admin_upi_id, updated_at FROM families WHERE id = ?', [
@@ -80,6 +81,16 @@ router.get('/dashboard', async (req, res, next) => {
            LIMIT 1`,
         [familyId, req.user.id]
       ),
+      db.query(
+        `SELECT ap.*, o.order_date, o.status AS order_status, m.name AS proposed_by_name
+           FROM order_adjustment_proposals ap
+           JOIN daily_orders o ON o.id = ap.order_id
+           JOIN members m ON m.id = ap.proposed_by
+           WHERE ap.family_id = ? AND ap.member_id = ?
+           ORDER BY ap.id DESC
+           LIMIT 50`,
+        [familyId, req.user.id]
+      ),
     ]);
 
     const openingBalance = Number(memberRow?.opening_balance || 0);
@@ -112,6 +123,7 @@ router.get('/dashboard', async (req, res, next) => {
         allTimeExpense: currentOutstanding,
       },
       orderHistory: allOrders,
+      adjustmentProposals,
     });
   } catch (err) {
     next(err);

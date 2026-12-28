@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
-const { buildShopkeeperSummary, getTodayDate } = require('../utils/orders');
+const { buildShopkeeperSummary, getTodayDate, validateOrderInput } = require('../utils/orders');
 const { bumpFamilySyncVersion } = require('../utils/syncVersion');
 const { getSyncStatus, syncToGoogleSheets, triggerBackgroundSync } = require('../services/googleSheets');
 const { sendPushToMember } = require('../services/pushNotifications');
@@ -239,7 +239,7 @@ router.get('/orders', async (req, res, next) => {
         ? req.query.date
         : getTodayDate();
 
-    const [orders, dayRow, familyRow] = await Promise.all([
+    const [orders, dayRow, familyRow, adjustments] = await Promise.all([
       db.query(
         `SELECT o.*, m.name AS member_name, m.username AS member_username, m.role AS member_role
          FROM daily_orders o
@@ -253,6 +253,15 @@ router.get('/orders', async (req, res, next) => {
         [familyId, orderDate]
       ),
       db.get('SELECT sync_version FROM families WHERE id = ?', [familyId]),
+      db.query(
+        `SELECT ap.*, m.name AS member_name, o.order_date
+         FROM order_adjustment_proposals ap
+         JOIN daily_orders o ON o.id = ap.order_id
+         JOIN members m ON m.id = ap.member_id
+         WHERE ap.family_id = ? AND (o.order_date = ? OR ap.status = 'pending')
+         ORDER BY ap.id DESC`,
+        [familyId, orderDate]
+      ),
     ]);
 
     const summary = buildShopkeeperSummary(orders);
@@ -263,6 +272,7 @@ router.get('/orders', async (req, res, next) => {
       closedAt: dayRow?.closed_at || null,
       orders,
       summary,
+      adjustments,
     });
   } catch (err) {
     next(err);
@@ -691,6 +701,234 @@ router.post('/sheets/sync', async (_req, res, next) => {
       return res.status(400).json({ error: result.reason, ...getSyncStatus() });
     }
     return res.json({ message: 'Google Sheets synchronized', ...result });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/admin/orders/:id/adjustments
+ * Admin proposes an order adjustment requiring Member approval.
+ */
+router.post('/orders/:id/adjustments', async (req, res, next) => {
+  try {
+    const orderId = Number(req.params.id);
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return res.status(400).json({ error: 'Invalid order ID' });
+    }
+
+    const validated = validateOrderInput(req.body);
+    if (validated.error) {
+      return res.status(400).json({ error: validated.error });
+    }
+
+    const explanation =
+      typeof req.body?.explanation === 'string' ? req.body.explanation.trim() : '';
+    if (explanation.length < 3) {
+      return res.status(400).json({
+        error: 'A clear explanation (at least 3 characters) is required for order adjustments.',
+      });
+    }
+
+    const replaceExisting = Boolean(req.body?.replaceExisting);
+    const familyId = req.user.familyId;
+
+    const result = await db.transaction(async (tx) => {
+      const order = await tx.get(
+        `SELECT o.*, m.name AS member_name
+         FROM daily_orders o
+         JOIN members m ON m.id = o.member_id
+         WHERE o.id = ? AND o.family_id = ?`,
+        [orderId, familyId]
+      );
+      if (!order) {
+        return { status: 404, error: 'Order not found' };
+      }
+      if (order.status === 'rejected') {
+        return { status: 409, error: 'Cannot propose adjustments for a rejected order.' };
+      }
+
+      const dayRow = await tx.get(
+        'SELECT status FROM daily_accounts WHERE family_id = ? AND account_date = ?',
+        [familyId, order.order_date]
+      );
+      if (dayRow?.status === 'closed') {
+        return {
+          status: 409,
+          error: `Account for ${order.order_date} is closed. Reopen it before proposing adjustments.`,
+        };
+      }
+
+      if (
+        Number(order.tea_price) === validated.teaPrice &&
+        Number(order.gathiya_qty) === validated.gathiyaQty &&
+        Number(order.wafers_qty) === validated.wafersQty
+      ) {
+        return {
+          status: 400,
+          error: 'Proposed order must differ from the current order.',
+        };
+      }
+
+      const existingPending = await tx.get(
+        `SELECT * FROM order_adjustment_proposals
+         WHERE order_id = ? AND family_id = ? AND status = 'pending'
+         ORDER BY id DESC LIMIT 1`,
+        [orderId, familyId]
+      );
+
+      let wasReplaced = false;
+      if (existingPending) {
+        if (!replaceExisting) {
+          return {
+            status: 409,
+            error:
+              'An adjustment proposal is already awaiting Member approval for this order. Cancel or replace it instead.',
+          };
+        }
+        const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
+        await tx.run(
+          `UPDATE order_adjustment_proposals
+           SET status = 'replaced', updated_at = ${nowExpr}
+           WHERE id = ? AND status = 'pending'`,
+          [existingPending.id]
+        );
+        wasReplaced = true;
+      }
+
+      const maxRow = await tx.get(
+        'SELECT COALESCE(MAX(version), 0) AS max_ver FROM order_adjustment_proposals WHERE order_id = ?',
+        [orderId]
+      );
+      const nextVersion = Number(maxRow?.max_ver || 0) + 1;
+
+      const info = await tx.run(
+        `INSERT INTO order_adjustment_proposals (
+          family_id, order_id, member_id, proposed_by, version,
+          orig_tea_price, orig_gathiya_qty, orig_wafers_qty, orig_total_amount,
+          prop_tea_price, prop_gathiya_qty, prop_wafers_qty, prop_total_amount,
+          explanation, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+        [
+          familyId,
+          orderId,
+          order.member_id,
+          req.user.id,
+          nextVersion,
+          order.tea_price,
+          order.gathiya_qty,
+          order.wafers_qty,
+          order.total_amount,
+          validated.teaPrice,
+          validated.gathiyaQty,
+          validated.wafersQty,
+          validated.totalAmount,
+          explanation,
+        ]
+      );
+
+      const proposal = await tx.get('SELECT * FROM order_adjustment_proposals WHERE id = ?', [
+        info.lastInsertRowid,
+      ]);
+      await bumpFamilySyncVersion(tx, familyId);
+
+      return { status: 201, proposal, order, wasReplaced };
+    });
+
+    if (result.error) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    const notifType = result.wasReplaced
+      ? 'ORDER_ADJUSTMENT_REPLACED'
+      : 'ORDER_ADJUSTMENT_PROPOSED';
+    void sendPushToMember(result.order.member_id, {
+      title: result.wasReplaced ? 'Updated Order Adjustment Request' : 'Order Adjustment Request',
+      body: 'Admin has requested a change to your order. Please review and respond.',
+      data: {
+        type: notifType,
+        target: 'member-approvals',
+        orderId: result.order.id,
+        proposalId: result.proposal.id,
+        version: result.proposal.version,
+      },
+    }).catch(() => {});
+
+    return res.status(201).json({
+      message: result.wasReplaced
+        ? `Previous proposal replaced. Sent v${result.proposal.version} for ${result.order.member_name}'s approval.`
+        : `Adjustment proposal sent for ${result.order.member_name}'s approval.`,
+      proposal: result.proposal,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/admin/adjustments/:proposalId/cancel
+ * Admin cancels a pending adjustment proposal.
+ */
+router.post('/adjustments/:proposalId/cancel', async (req, res, next) => {
+  try {
+    const proposalId = Number(req.params.proposalId);
+    if (!Number.isInteger(proposalId) || proposalId <= 0) {
+      return res.status(400).json({ error: 'Invalid proposal ID' });
+    }
+
+    const familyId = req.user.familyId;
+    const result = await db.transaction(async (tx) => {
+      const proposal = await tx.get(
+        `SELECT ap.*, m.name AS member_name
+         FROM order_adjustment_proposals ap
+         JOIN members m ON m.id = ap.member_id
+         WHERE ap.id = ? AND ap.family_id = ?`,
+        [proposalId, familyId]
+      );
+      if (!proposal) {
+        return { status: 404, error: 'Adjustment proposal not found' };
+      }
+      if (proposal.status !== 'pending') {
+        return { status: 409, error: `Proposal is already ${proposal.status}.` };
+      }
+
+      const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
+      const upd = await tx.run(
+        `UPDATE order_adjustment_proposals
+         SET status = 'cancelled', updated_at = ${nowExpr}
+         WHERE id = ? AND family_id = ? AND status = 'pending'`,
+        [proposalId, familyId]
+      );
+      if (upd.changes !== 1) {
+        return { status: 409, error: 'Proposal is no longer pending.' };
+      }
+
+      await bumpFamilySyncVersion(tx, familyId);
+      const updated = await tx.get('SELECT * FROM order_adjustment_proposals WHERE id = ?', [
+        proposalId,
+      ]);
+      return { status: 200, proposal: updated, memberName: proposal.member_name };
+    });
+
+    if (result.error) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    void sendPushToMember(result.proposal.member_id, {
+      title: 'Adjustment Proposal Cancelled',
+      body: 'Admin cancelled the pending order adjustment request.',
+      data: {
+        type: 'ORDER_ADJUSTMENT_CANCELLED',
+        target: 'member-approvals',
+        orderId: result.proposal.order_id,
+        proposalId: result.proposal.id,
+      },
+    }).catch(() => {});
+
+    return res.json({
+      message: `Cancelled adjustment proposal for ${result.memberName}.`,
+      proposal: result.proposal,
+    });
   } catch (err) {
     return next(err);
   }
