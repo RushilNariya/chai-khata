@@ -10,7 +10,7 @@ const {
   saveIdempotentResponse,
 } = require('../utils/idempotency');
 const { triggerBackgroundSync } = require('../services/googleSheets');
-const { sendPushToMember } = require('../services/pushNotifications');
+const { dispatchNotificationEvent } = require('../services/pushNotifications');
 
 const router = express.Router();
 
@@ -750,6 +750,19 @@ router.post('/admin/members/:id/settle', requireRole('admin'), async (req, res, 
 
     if (result.status === 200) {
       triggerBackgroundSync();
+      void dispatchNotificationEvent({
+        eventId: `balance-settle-${targetMemberId}-${Date.now()}`,
+        familyId,
+        actorId: req.user.id,
+        recipientId: targetMemberId,
+        recipientRole: 'member',
+        title: 'Balance Settled ✓',
+        body: `${req.user.name} settled your account (₹${result.body.settledAmount} → ₹0).`,
+        data: {
+          type: 'BALANCE_SETTLED',
+          target: 'member-khata',
+        },
+      }).catch(() => {});
     }
     return res.status(result.status).json(result.body);
   } catch (err) {
@@ -834,9 +847,14 @@ router.post(
       if (result.status === 200) {
         triggerBackgroundSync();
         if (result.body?.memberId) {
-          void sendPushToMember(result.body.memberId, {
+          void dispatchNotificationEvent({
+            eventId: `claim-confirm-${claimId}`,
+            familyId,
+            actorId: req.user.id,
+            recipientId: result.body.memberId,
+            recipientRole: 'member',
             title: 'Payment Verified ✓',
-            body: `Admin confirmed your payment of ₹${result.body.settledAmount}. Your balance is now ₹0.`,
+            body: `${req.user.name} confirmed your payment of ₹${result.body.settledAmount}. Your balance is now ₹0.`,
             data: {
               type: 'PAYMENT_VERIFIED',
               target: 'member-khata',
@@ -902,9 +920,14 @@ router.post(
       });
 
       if (result.status === 200 && result.memberId) {
-        void sendPushToMember(result.memberId, {
+        void dispatchNotificationEvent({
+          eventId: `claim-reject-${claimId}`,
+          familyId,
+          actorId: req.user.id,
+          recipientId: result.memberId,
+          recipientRole: 'member',
           title: 'Payment Claim Rejected',
-          body: `Admin rejected your ₹${result.amount} payment claim. Balance remains unchanged.`,
+          body: `${req.user.name} rejected your ₹${result.amount} payment claim. Balance remains unchanged.`,
           data: {
             type: 'PAYMENT_REJECTED',
             target: 'member-khata',

@@ -2,10 +2,10 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
-const { buildShopkeeperSummary, getTodayDate, validateOrderInput } = require('../utils/orders');
+const { buildShopkeeperSummary, getTodayDate, validateOrderInput, formatOrderDiff } = require('../utils/orders');
 const { bumpFamilySyncVersion } = require('../utils/syncVersion');
 const { getSyncStatus, syncToGoogleSheets, triggerBackgroundSync } = require('../services/googleSheets');
-const { sendPushToMember } = require('../services/pushNotifications');
+const { dispatchNotificationEvent } = require('../services/pushNotifications');
 
 const router = express.Router();
 
@@ -149,9 +149,14 @@ router.post('/pin-resets/:id/approve', async (req, res, next) => {
     });
 
     if (result.status === 200 && result.memberId) {
-      void sendPushToMember(result.memberId, {
+      void dispatchNotificationEvent({
+        eventId: `pin-approve-${requestId}`,
+        familyId: req.user.familyId,
+        actorId: req.user.id,
+        recipientId: result.memberId,
+        recipientRole: 'member',
         title: 'Forgot PIN Approved',
-        body: 'Admin approved your PIN reset request. Open Chai Khata to set a new PIN.',
+        body: `${req.user.name} approved your PIN reset request. Open Chai Khata to set a new PIN.`,
         data: {
           type: 'PIN_RESET_APPROVED',
           target: 'login',
@@ -210,9 +215,14 @@ router.post('/pin-resets/:id/reject', async (req, res, next) => {
     });
 
     if (result.status === 200 && result.memberId) {
-      void sendPushToMember(result.memberId, {
+      void dispatchNotificationEvent({
+        eventId: `pin-reject-${requestId}`,
+        familyId: req.user.familyId,
+        actorId: req.user.id,
+        recipientId: result.memberId,
+        recipientRole: 'member',
         title: 'Forgot PIN Rejected',
-        body: 'Admin rejected your Forgot PIN request.',
+        body: `${req.user.name} rejected your Forgot PIN request.`,
         data: {
           type: 'PIN_RESET_REJECTED',
           target: 'login',
@@ -478,9 +488,14 @@ router.post('/orders/:id/accept', async (req, res, next) => {
     }
     triggerBackgroundSync();
     if (result.order) {
-      void sendPushToMember(result.order.member_id, {
+      void dispatchNotificationEvent({
+        eventId: `order-accept-${result.order.id}`,
+        familyId,
+        actorId: req.user.id,
+        recipientId: result.order.member_id,
+        recipientRole: 'member',
         title: 'Order Accepted ✓',
-        body: `Your order of ₹${result.order.total_amount} was accepted by Admin.`,
+        body: `${req.user.name} accepted your Order #${String(result.order.id).padStart(3, '0')} (₹${result.order.total_amount}).`,
         data: {
           type: 'ORDER_ACCEPTED',
           target: 'member-orders',
@@ -561,9 +576,14 @@ router.post('/orders/:id/reject', async (req, res, next) => {
       return res.status(result.status).json({ error: result.error });
     }
     if (result.order) {
-      void sendPushToMember(result.order.member_id, {
+      void dispatchNotificationEvent({
+        eventId: `order-reject-${result.order.id}`,
+        familyId,
+        actorId: req.user.id,
+        recipientId: result.order.member_id,
+        recipientRole: 'member',
         title: 'Order Rejected',
-        body: `Your order of ₹${result.order.total_amount} was rejected by Admin.`,
+        body: `${req.user.name} rejected your Order #${String(result.order.id).padStart(3, '0')} (₹${result.order.total_amount}).`,
         data: {
           type: 'ORDER_REJECTED',
           target: 'member-orders',
@@ -664,9 +684,14 @@ router.post('/orders/accept-all', async (req, res, next) => {
     if (result.acceptedCount > 0) {
       triggerBackgroundSync();
       for (const [memberId, info] of result.memberNotifs || []) {
-        void sendPushToMember(memberId, {
+        void dispatchNotificationEvent({
+          eventId: `orders-accept-all-${orderDate}-${memberId}-${Date.now()}`,
+          familyId,
+          actorId: req.user.id,
+          recipientId: memberId,
+          recipientRole: 'member',
           title: 'Order Accepted ✓',
-          body: `${info.count} order(s) totalling ₹${info.amount} accepted by Admin.`,
+          body: `${req.user.name} accepted ${info.count} order(s) totalling ₹${info.amount}.`,
           data: {
             type: 'ORDERS_ACCEPTED_ALL',
             target: 'member-orders',
@@ -842,9 +867,20 @@ router.post('/orders/:id/adjustments', async (req, res, next) => {
     const notifType = result.wasReplaced
       ? 'ORDER_ADJUSTMENT_REPLACED'
       : 'ORDER_ADJUSTMENT_PROPOSED';
-    void sendPushToMember(result.order.member_id, {
-      title: result.wasReplaced ? 'Updated Order Adjustment Request' : 'Order Adjustment Request',
-      body: 'Admin has requested a change to your order. Please review and respond.',
+    const diff = formatOrderDiff(result.order, {
+      tea_price: result.proposal.prop_tea_price,
+      gathiya_qty: result.proposal.prop_gathiya_qty,
+      wafers_qty: result.proposal.prop_wafers_qty,
+      total_amount: result.proposal.prop_total_amount,
+    });
+    void dispatchNotificationEvent({
+      eventId: `adj-prop-${result.proposal.id}-v${result.proposal.version}`,
+      familyId,
+      actorId: req.user.id,
+      recipientId: result.order.member_id,
+      recipientRole: 'member',
+      title: result.wasReplaced ? 'Order Adjustment Updated' : 'Order Updated',
+      body: `${req.user.name} ${result.wasReplaced ? `updated adjustment proposal (v${result.proposal.version}) for` : 'changed'} Order #${String(result.order.id).padStart(3, '0')}: ${diff.summary}. Tap to review and approve.`,
       data: {
         type: notifType,
         target: 'member-approvals',
@@ -914,9 +950,14 @@ router.post('/adjustments/:proposalId/cancel', async (req, res, next) => {
       return res.status(result.status).json({ error: result.error });
     }
 
-    void sendPushToMember(result.proposal.member_id, {
+    void dispatchNotificationEvent({
+      eventId: `adj-cancel-${result.proposal.id}-v${result.proposal.version}`,
+      familyId,
+      actorId: req.user.id,
+      recipientId: result.proposal.member_id,
+      recipientRole: 'member',
       title: 'Adjustment Proposal Cancelled',
-      body: 'Admin cancelled the pending order adjustment request.',
+      body: `${req.user.name} cancelled the pending adjustment proposal (v${result.proposal.version}) for Order #${String(result.proposal.order_id).padStart(3, '0')}.`,
       data: {
         type: 'ORDER_ADJUSTMENT_CANCELLED',
         target: 'member-approvals',

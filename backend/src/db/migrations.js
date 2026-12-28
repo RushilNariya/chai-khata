@@ -278,6 +278,50 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    id: '009_notification_events',
+    async up() {
+      if (db.type === 'postgres') {
+        await db.exec(`
+          CREATE TABLE IF NOT EXISTS notification_events (
+            id SERIAL PRIMARY KEY,
+            event_id VARCHAR(120) NOT NULL UNIQUE,
+            family_id INTEGER NOT NULL DEFAULT 1,
+            actor_id INTEGER REFERENCES members(id) ON DELETE SET NULL,
+            recipient_id INTEGER REFERENCES members(id) ON DELETE CASCADE,
+            recipient_role VARCHAR(20) NOT NULL DEFAULT 'member',
+            event_type VARCHAR(60) NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            sent_count INTEGER NOT NULL DEFAULT 0,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+          CREATE INDEX IF NOT EXISTS idx_notif_events_recipient ON notification_events(recipient_id, id DESC);
+          CREATE INDEX IF NOT EXISTS idx_notif_events_family ON notification_events(family_id, id DESC);
+        `);
+      } else {
+        await db.exec(`
+          CREATE TABLE IF NOT EXISTS notification_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_id TEXT NOT NULL UNIQUE,
+            family_id INTEGER NOT NULL DEFAULT 1,
+            actor_id INTEGER REFERENCES members(id) ON DELETE SET NULL,
+            recipient_id INTEGER REFERENCES members(id) ON DELETE CASCADE,
+            recipient_role TEXT NOT NULL DEFAULT 'member',
+            event_type TEXT NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            sent_count INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+          );
+          CREATE INDEX IF NOT EXISTS idx_notif_events_recipient ON notification_events(recipient_id, id DESC);
+          CREATE INDEX IF NOT EXISTS idx_notif_events_family ON notification_events(family_id, id DESC);
+        `);
+      }
+    },
+  },
 ];
 
 async function runMigrations() {

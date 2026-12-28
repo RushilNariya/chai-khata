@@ -3,7 +3,7 @@ const db = require('../db');
 const { authenticateJWT } = require('../middleware/auth');
 const { getTodayDate } = require('../utils/orders');
 const { bumpFamilySyncVersion } = require('../utils/syncVersion');
-const { sendPushToAdmins } = require('../services/pushNotifications');
+const { dispatchNotificationEvent } = require('../services/pushNotifications');
 
 const router = express.Router();
 
@@ -196,7 +196,11 @@ router.post('/payment-claim', async (req, res, next) => {
     });
 
     if (result.status === 201 && result.body?.claim) {
-      void sendPushToAdmins(familyId, {
+      void dispatchNotificationEvent({
+        eventId: `pay-claim-${result.body.claim.id}`,
+        familyId,
+        actorId: req.user.id,
+        recipientRole: 'admin',
         title: `Payment Claim from ${req.user.name}`,
         body: `${req.user.name} tapped "Yes, I Paid" for ₹${result.body.claim.amount}. Tap to verify.`,
         data: {

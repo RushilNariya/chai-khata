@@ -22,6 +22,8 @@ export function resolveNotificationDestination(rawData, isAdmin = false) {
 
   switch (type) {
     case 'ORDER_SUBMITTED':
+    case 'ORDER_EDITED':
+    case 'ORDER_CANCELLED':
       resolved = { tab: 'admin', roleRequired: 'admin', section: 'pending-orders' };
       break;
     case 'ADJUSTMENT_ACCEPTED':
@@ -46,6 +48,7 @@ export function resolveNotificationDestination(rawData, isAdmin = false) {
       break;
     case 'PAYMENT_VERIFIED':
     case 'PAYMENT_REJECTED':
+    case 'BALANCE_SETTLED':
       resolved = { tab: 'member', roleRequired: 'any', section: 'balance' };
       break;
     case 'PIN_RESET_APPROVED':

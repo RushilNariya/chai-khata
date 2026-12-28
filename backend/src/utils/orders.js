@@ -67,6 +67,42 @@ function buildShopkeeperSummary(orders) {
   };
 }
 
+/**
+ * Format a clear human-readable diff between two order states.
+ * Returns { changed: boolean, summary: string }.
+ */
+function formatOrderDiff(prev = {}, next = {}) {
+  const parts = [];
+  const pTea = Number(prev.tea_price ?? prev.teaPrice ?? 0);
+  const nTea = Number(next.tea_price ?? next.teaPrice ?? 0);
+  if (pTea !== nTea) {
+    parts.push(`tea ${pTea > 0 ? `₹${pTea}` : 'None'} → ${nTea > 0 ? `₹${nTea}` : 'None'}`);
+  }
+
+  const pGath = Number(prev.gathiya_qty ?? prev.gathiyaQty ?? 0);
+  const nGath = Number(next.gathiya_qty ?? next.gathiyaQty ?? 0);
+  if (pGath !== nGath) {
+    parts.push(`gathiya ${pGath} → ${nGath} pkt`);
+  }
+
+  const pWaf = Number(prev.wafers_qty ?? prev.wafersQty ?? 0);
+  const nWaf = Number(next.wafers_qty ?? next.wafersQty ?? 0);
+  if (pWaf !== nWaf) {
+    parts.push(`wafers ${pWaf} → ${nWaf} pkt`);
+  }
+
+  const pTot = Number(prev.total_amount ?? prev.totalAmount ?? calculateOrderTotal(pTea, pGath, pWaf));
+  const nTot = Number(next.total_amount ?? next.totalAmount ?? calculateOrderTotal(nTea, nGath, nWaf));
+  if (pTot !== nTot) {
+    parts.push(`total ₹${pTot} → ₹${nTot}`);
+  }
+
+  return {
+    changed: parts.length > 0,
+    summary: parts.join(', '),
+  };
+}
+
 module.exports = {
   VALID_TEA_PRICES,
   SNACK_UNIT_PRICE,
@@ -75,4 +111,5 @@ module.exports = {
   calculateOrderTotal,
   validateOrderInput,
   buildShopkeeperSummary,
+  formatOrderDiff,
 };

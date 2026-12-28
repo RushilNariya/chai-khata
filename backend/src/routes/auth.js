@@ -5,7 +5,7 @@ const db = require('../db');
 const env = require('../config/env');
 const { authenticateJWT } = require('../middleware/auth');
 const { bumpFamilySyncVersion } = require('../utils/syncVersion');
-const { sendPushToAdmins } = require('../services/pushNotifications');
+const { dispatchNotificationEvent } = require('../services/pushNotifications');
 
 const router = express.Router();
 
@@ -269,7 +269,11 @@ router.post('/forgot-pin', async (req, res, next) => {
       await bumpFamilySyncVersion(tx, member.family_id);
     });
 
-    void sendPushToAdmins(member.family_id, {
+    void dispatchNotificationEvent({
+      eventId: `forgot-pin-${createdRequestId}`,
+      familyId: member.family_id,
+      actorId: member.id,
+      recipientRole: 'admin',
       title: `Forgot PIN Request`,
       body: `${member.name} requested a PIN reset. Tap to approve or reject.`,
       data: {

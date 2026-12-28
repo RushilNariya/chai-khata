@@ -1,9 +1,9 @@
 const express = require('express');
 const db = require('../db');
 const { authenticateJWT } = require('../middleware/auth');
-const { getTodayDate, validateOrderInput } = require('../utils/orders');
+const { getTodayDate, validateOrderInput, formatOrderDiff } = require('../utils/orders');
 const { bumpFamilySyncVersion } = require('../utils/syncVersion');
-const { sendPushToAdmins } = require('../services/pushNotifications');
+const { dispatchNotificationEvent } = require('../services/pushNotifications');
 const {
   extractIdempotencyKey,
   getIdempotentResponse,
@@ -146,9 +146,13 @@ router.post('/', async (req, res, next) => {
 
     if (result.status === 201 && result.body?.order) {
       const o = result.body.order;
-      void sendPushToAdmins(familyId, {
+      void dispatchNotificationEvent({
+        eventId: `order-submit-${o.id}`,
+        familyId,
+        actorId: req.user.id,
+        recipientRole: 'admin',
         title: `New Order from ${req.user.name}`,
-        body: `₹${o.total_amount} • Tea ₹${o.tea_price}, Gathiya ${o.gathiya_qty}, Wafers ${o.wafers_qty}`,
+        body: `Order #${String(o.id).padStart(3, '0')} · ₹${o.total_amount} (Tea ₹${o.tea_price}, Gathiya ${o.gathiya_qty}, Wafers ${o.wafers_qty})`,
         data: {
           type: 'ORDER_SUBMITTED',
           target: 'admin-orders',
@@ -212,6 +216,14 @@ router.put('/:id', async (req, res, next) => {
       return res.status(400).json({ error: validated.error });
     }
 
+    const diff = formatOrderDiff(existing, validated);
+    if (!diff.changed) {
+      return res.json({
+        message: 'No changes detected on pending order',
+        order: existing,
+      });
+    }
+
     const nowExpr = db.type === 'postgres' ? 'NOW()' : "datetime('now')";
     const updated = await db.transaction(async (tx) => {
       const result = await tx.run(
@@ -238,6 +250,21 @@ router.put('/:id', async (req, res, next) => {
         error: 'Order could not be updated because it is no longer pending.',
       });
     }
+
+    void dispatchNotificationEvent({
+      eventId: `order-edit-${updated.id}-${updated.updated_at || Date.now()}`,
+      familyId,
+      actorId: req.user.id,
+      recipientRole: 'admin',
+      title: 'Order Edited',
+      body: `${req.user.name} edited Order #${String(updated.id).padStart(3, '0')}: ${diff.summary}.`,
+      data: {
+        type: 'ORDER_EDITED',
+        target: 'admin-orders',
+        orderId: updated.id,
+        orderDate: updated.order_date,
+      },
+    }).catch(() => {});
 
     return res.json({
       message: 'Pending order updated',
@@ -305,6 +332,21 @@ router.delete('/:id', async (req, res, next) => {
         error: 'Order could not be cancelled because it is no longer pending.',
       });
     }
+
+    void dispatchNotificationEvent({
+      eventId: `order-cancel-${orderId}`,
+      familyId,
+      actorId: req.user.id,
+      recipientRole: 'admin',
+      title: 'Order Cancelled',
+      body: `${req.user.name} cancelled Pending Order #${String(orderId).padStart(3, '0')} (₹${existing.total_amount}).`,
+      data: {
+        type: 'ORDER_CANCELLED',
+        target: 'admin-orders',
+        orderId,
+        orderDate: existing.order_date,
+      },
+    }).catch(() => {});
 
     return res.json({ message: 'Pending order cancelled' });
   } catch (err) {
@@ -436,9 +478,13 @@ router.post('/adjustments/:proposalId/accept', async (req, res, next) => {
       triggerBackgroundSync();
     }
 
-    void sendPushToAdmins(familyId, {
+    void dispatchNotificationEvent({
+      eventId: `adj-accept-${result.proposal.id}-v${result.proposal.version}`,
+      familyId,
+      actorId: req.user.id,
+      recipientRole: 'admin',
       title: 'Order Adjustment Accepted ✓',
-      body: `${req.user.name} accepted your order adjustment (₹${result.proposal.orig_total_amount} → ₹${result.proposal.prop_total_amount}).`,
+      body: `${req.user.name} accepted your adjustment for Order #${String(result.proposal.order_id).padStart(3, '0')} (₹${result.proposal.orig_total_amount} → ₹${result.proposal.prop_total_amount}).`,
       data: {
         type: 'ADJUSTMENT_ACCEPTED',
         target: 'admin-orders',
@@ -526,9 +572,13 @@ router.post('/adjustments/:proposalId/reject', async (req, res, next) => {
       return res.status(result.status).json({ error: result.error });
     }
 
-    void sendPushToAdmins(familyId, {
+    void dispatchNotificationEvent({
+      eventId: `adj-reject-${result.proposal.id}-v${result.proposal.version}`,
+      familyId,
+      actorId: req.user.id,
+      recipientRole: 'admin',
       title: 'Order Adjustment Rejected',
-      body: `${req.user.name} rejected your order adjustment proposal. Original order unchanged.`,
+      body: `${req.user.name} rejected your adjustment proposal (v${result.proposal.version}) for Order #${String(result.proposal.order_id).padStart(3, '0')}. Original order unchanged.`,
       data: {
         type: 'ADJUSTMENT_REJECTED',
         target: 'admin-orders',

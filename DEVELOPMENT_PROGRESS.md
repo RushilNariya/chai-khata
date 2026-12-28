@@ -316,3 +316,13 @@
   - `AdminDashboard.jsx`: **Adjust** button on pending & accepted orders, proposal modal, and **Order Adjustment Proposals** audit history card with **Replace Proposal** and **Cancel Proposal** actions.
   - `notificationNav.js`: Added routing for `ORDER_ADJUSTMENT_PROPOSED`, `ORDER_ADJUSTMENT_CANCELLED`, `ORDER_ADJUSTMENT_REPLACED`, `ADJUSTMENT_ACCEPTED`, and `ADJUSTMENT_REJECTED`.
 - **Verification:** `41/41` backend tests passing (`epic9_adjustments.test.js` added).
+
+---
+
+## Global Rule — Notification on Every Meaningful Change (2026-12-28)
+
+### Implemented
+- **Migration `009_notification_events`** (`backend/src/db/migrations.js`, `schema.js`): Persistent audit trail and unique `event_id` deduplication table (`notification_events`).
+- **`dispatchNotificationEvent` & `formatOrderDiff`** (`backend/src/services/pushNotifications.js`, `backend/src/utils/orders.js`): Generates unique `event_id`s, prevents duplicate event deliveries, records `sent_count`, formats clear `previous → new` diffs, and ensures notification errors never roll back business commits.
+- **Complete Coverage:** Wired `dispatchNotificationEvent` across member order creation/edits/cancellations, admin approvals/rejections/accept-all, order adjustment proposals/edits/cancellations/accepts/rejects, payment claims/verifications/rejections, direct member balance settlements (`BALANCE_SETTLED`), and Forgot PIN workflows. Suppresses notifications on unchanged/no-op edits.
+- **Verification:** Added `backend/tests/epic9_notifications_global.test.js`.

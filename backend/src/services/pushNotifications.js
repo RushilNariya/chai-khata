@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const { initializeApp, getApps, cert } = require('firebase-admin/app');
 const { getMessaging: getFirebaseMessaging } = require('firebase-admin/messaging');
 const db = require('../db');
@@ -199,10 +200,92 @@ async function sendPushToMember(memberId, payload) {
   }
 }
 
+async function dispatchNotificationEvent({
+  eventId = null,
+  familyId = 1,
+  actorId = null,
+  recipientId = null,
+  recipientRole = 'member',
+  title,
+  body,
+  data = {},
+}) {
+  const finalEventId = eventId || crypto.randomUUID();
+  const eventType = String(data?.type || 'GENERAL');
+  const fullData = { ...data, eventId: finalEventId };
+
+  try {
+    let inserted = false;
+    if (db.type === 'postgres') {
+      const res = await db.run(
+        `INSERT INTO notification_events
+         (event_id, family_id, actor_id, recipient_id, recipient_role, event_type, title, body, payload_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (event_id) DO NOTHING`,
+        [
+          finalEventId,
+          familyId,
+          actorId,
+          recipientId,
+          recipientRole,
+          eventType,
+          String(title || 'Chai Khata'),
+          String(body || ''),
+          JSON.stringify(fullData),
+        ]
+      );
+      inserted = res.changes === 1;
+    } else {
+      const res = await db.run(
+        `INSERT OR IGNORE INTO notification_events
+         (event_id, family_id, actor_id, recipient_id, recipient_role, event_type, title, body, payload_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          finalEventId,
+          familyId,
+          actorId,
+          recipientId,
+          recipientRole,
+          eventType,
+          String(title || 'Chai Khata'),
+          String(body || ''),
+          JSON.stringify(fullData),
+        ]
+      );
+      inserted = res.changes === 1;
+    }
+
+    if (!inserted) {
+      console.log(`[FCM] Duplicate event ${finalEventId} (${eventType}) suppressed`);
+      return { deduplicated: true, eventId: finalEventId, sent: 0 };
+    }
+
+    const delivery =
+      recipientRole === 'admin'
+        ? await sendPushToAdmins(familyId, { title, body, data: fullData })
+        : await sendPushToMember(recipientId, { title, body, data: fullData });
+
+    if (delivery?.sent > 0) {
+      await db
+        .run('UPDATE notification_events SET sent_count = ? WHERE event_id = ?', [
+          delivery.sent,
+          finalEventId,
+        ])
+        .catch(() => {});
+    }
+
+    return { ...delivery, eventId: finalEventId };
+  } catch (err) {
+    console.error('[FCM] dispatchNotificationEvent error:', err.message);
+    return { sent: 0, eventId: finalEventId, error: err.message };
+  }
+}
+
 module.exports = {
   registerDeviceToken,
   unregisterDeviceToken,
   sendPushToAdmins,
   sendPushToMember,
+  dispatchNotificationEvent,
   getFcmStatus,
 };
