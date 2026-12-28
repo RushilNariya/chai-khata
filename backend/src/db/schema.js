@@ -9,7 +9,7 @@ async function initSchema() {
   // Fast path on warm/existing production DBs: if latest migration is already applied, skip full DDL
   try {
     const latest = await db.get(
-      "SELECT id FROM schema_migrations WHERE id = '009_notification_events'"
+      "SELECT id FROM schema_migrations WHERE id = '010_order_amount_edit_allow_zero'"
     );
     if (latest) return;
   } catch {
@@ -55,7 +55,8 @@ async function initSchema() {
         tea_price INTEGER NOT NULL CHECK (tea_price IN (0, 10, 15, 20)),
         gathiya_qty INTEGER NOT NULL DEFAULT 0 CHECK (gathiya_qty BETWEEN 0 AND 3),
         wafers_qty INTEGER NOT NULL DEFAULT 0 CHECK (wafers_qty BETWEEN 0 AND 3),
-        total_amount INTEGER NOT NULL CHECK (total_amount > 0),
+        total_amount INTEGER NOT NULL CHECK (total_amount >= 0),
+        original_amount INTEGER,
         status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
         reviewed_by INTEGER REFERENCES members(id),
         reviewed_at TIMESTAMPTZ,
@@ -153,7 +154,8 @@ async function initSchema() {
         tea_price INTEGER NOT NULL CHECK (tea_price IN (0, 10, 15, 20)),
         gathiya_qty INTEGER NOT NULL DEFAULT 0 CHECK (gathiya_qty BETWEEN 0 AND 3),
         wafers_qty INTEGER NOT NULL DEFAULT 0 CHECK (wafers_qty BETWEEN 0 AND 3),
-        total_amount INTEGER NOT NULL CHECK (total_amount > 0),
+        total_amount INTEGER NOT NULL CHECK (total_amount >= 0),
+        original_amount INTEGER,
         status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
         reviewed_by INTEGER REFERENCES members(id),
         reviewed_at TEXT,

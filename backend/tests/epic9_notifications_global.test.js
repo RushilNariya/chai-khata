@@ -168,15 +168,13 @@ test('Global notification rule: edits, cancellations, adjustments, and settlemen
   assert.match(editEvents[0].body, /Rushil edited Order/);
   assert.match(editEvents[0].body, /wafers 3 → 2 pkt/);
 
-  // 4. Admin proposes adjustment, then replaces it -> both events recorded
+  // 4. Admin proposes amount edit, then replaces it -> both events recorded
   const prop1 = await request(
     'POST',
     `/api/admin/orders/${orderId}/adjustments`,
     {
-      tea_price: 15,
-      gathiya_qty: 1,
-      wafers_qty: 1,
-      explanation: 'Only 1 wafer left',
+      new_amount: 20,
+      description: 'Only 1 wafer left',
     },
     adminToken
   );
@@ -186,10 +184,8 @@ test('Global notification rule: edits, cancellations, adjustments, and settlemen
     'POST',
     `/api/admin/orders/${orderId}/adjustments`,
     {
-      tea_price: 10,
-      gathiya_qty: 1,
-      wafers_qty: 1,
-      explanation: 'Updated tea to ₹10 as well',
+      new_amount: 15,
+      description: 'Updated amount to ₹15',
       replaceExisting: true,
     },
     adminToken
@@ -201,8 +197,8 @@ test('Global notification rule: edits, cancellations, adjustments, and settlemen
     "SELECT * FROM notification_events WHERE event_type IN ('ORDER_ADJUSTMENT_PROPOSED', 'ORDER_ADJUSTMENT_REPLACED') ORDER BY id ASC"
   );
   assert.equal(propEvents.length, 2);
-  assert.match(propEvents[0].body, /Prince/);
-  assert.match(propEvents[1].body, /updated adjustment proposal \(v2\)/);
+  assert.match(propEvents[0].body, /Prince has proposed changing your order amount from ₹30 to ₹20/);
+  assert.match(propEvents[1].body, /Prince has proposed changing your order amount from ₹30 to ₹15/);
 
   // 5. Cancel pending order -> ORDER_CANCELLED
   const cancelRes = await request('DELETE', `/api/orders/${orderId}`, null, rushilToken);

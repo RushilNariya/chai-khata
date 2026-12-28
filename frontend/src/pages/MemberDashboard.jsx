@@ -404,30 +404,22 @@ export function MemberDashboard() {
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="grid grid-cols-2 gap-2.5 text-xs">
                       <div className="p-2.5 rounded-lg bg-white border border-[#E4EAF2]">
                         <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#748197]">
-                          Original Confirmed Order
+                          Original Amount
                         </span>
-                        <p className="font-semibold text-[#17263B] mt-1">
-                          {p.orig_tea_price > 0 ? `₹${p.orig_tea_price} Tea` : 'No Tea'} · Gathiya{' '}
-                          {p.orig_gathiya_qty} · Wafers {p.orig_wafers_qty}
-                        </p>
-                        <p className="font-bold text-sm text-[#142B4A] mt-0.5 tabular-nums">
+                        <p className="font-bold text-base text-[#142B4A] mt-1 tabular-nums">
                           ₹{p.orig_total_amount}
                         </p>
                       </div>
 
                       <div className="p-2.5 rounded-lg bg-white border border-[#385B83]/35">
                         <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#385B83]">
-                          Admin&apos;s Proposed Order
+                          Proposed New Amount
                         </span>
-                        <p className="font-semibold text-[#17263B] mt-1">
-                          {p.prop_tea_price > 0 ? `₹${p.prop_tea_price} Tea` : 'No Tea'} · Gathiya{' '}
-                          {p.prop_gathiya_qty} · Wafers {p.prop_wafers_qty}
-                        </p>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          <span className="font-bold text-sm text-[#142B4A] tabular-nums">
+                        <div className="flex items-center gap-2 mt-1">
+                          <span className="font-bold text-base text-[#142B4A] tabular-nums">
                             ₹{p.prop_total_amount}
                           </span>
                           <span
@@ -442,7 +434,7 @@ export function MemberDashboard() {
                     </div>
 
                     <div className="p-2.5 rounded-lg bg-white/80 border border-[#E4EAF2] text-xs text-[#17263B]">
-                      <span className="font-semibold text-[#385B83]">Admin Explanation: </span>
+                      <span className="font-semibold text-[#385B83]">Description: </span>
                       {p.explanation}
                     </div>
 
@@ -707,31 +699,81 @@ export function MemberDashboard() {
                     : ord.status === 'rejected'
                       ? 'danger'
                       : 'warning';
+                const hasEditedAmount =
+                  ord.original_amount !== null &&
+                  ord.original_amount !== undefined &&
+                  Number(ord.original_amount) !== Number(ord.total_amount);
+                const pendingProp = adjustmentProposals.find(
+                  (p) => p.order_id === ord.id && p.status === 'pending'
+                );
+                const rejectedProp = adjustmentProposals.find(
+                  (p) => p.order_id === ord.id && p.status === 'rejected'
+                );
                 return (
                   <div
                     key={ord.id}
-                    className="p-3 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] flex items-center justify-between gap-3"
+                    className="p-3 rounded-xl bg-[#F5F8FC] border border-[#E4EAF2] space-y-1.5"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-xs font-semibold text-[#385B83]">
-                          #{String(ord.id).padStart(3, '0')}
-                        </span>
-                        <span className="font-mono text-xs text-[#748197]">
-                          {ord.order_date}
-                          {ord.created_at ? ` · ${formatTimeIST(ord.created_at)}` : ''}
-                        </span>
-                        <Badge tone={tone}>{ord.status}</Badge>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-xs font-semibold text-[#385B83]">
+                            #{String(ord.id).padStart(3, '0')}
+                          </span>
+                          <span className="font-mono text-xs text-[#748197]">
+                            {ord.order_date}
+                            {ord.created_at ? ` · ${formatTimeIST(ord.created_at)}` : ''}
+                          </span>
+                          <Badge tone={tone}>{ord.status}</Badge>
+                        </div>
+                        <p className="text-xs text-[#17263B] mt-1">
+                          {ord.tea_price > 0 ? `₹${ord.tea_price} Tea` : 'No Tea'}
+                          {ord.gathiya_qty > 0 ? ` · ${ord.gathiya_qty} Gathiya` : ''}
+                          {ord.wafers_qty > 0 ? ` · ${ord.wafers_qty} Wafers` : ''}
+                        </p>
                       </div>
-                      <p className="text-xs text-[#17263B] mt-1">
-                        {ord.tea_price > 0 ? `₹${ord.tea_price} Tea` : 'No Tea'}
-                        {ord.gathiya_qty > 0 ? ` · ${ord.gathiya_qty} Gathiya` : ''}
-                        {ord.wafers_qty > 0 ? ` · ${ord.wafers_qty} Wafers` : ''}
-                      </p>
+                      <div className="text-right shrink-0 tabular-nums">
+                        {hasEditedAmount ? (
+                          <div>
+                            <span className="line-through text-xs text-[#748197] mr-1.5">
+                              ₹{ord.original_amount}
+                            </span>
+                            <span className="font-bold text-sm text-[#142B4A]">
+                              ₹{ord.total_amount}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="font-bold text-sm text-[#142B4A]">
+                            ₹{ord.total_amount}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <span className="font-bold text-sm text-[#142B4A] tabular-nums shrink-0">
-                      ₹{ord.total_amount}
-                    </span>
+                    {hasEditedAmount && (
+                      <div className="text-[11px] text-[#385B83] bg-white/80 rounded-lg px-2.5 py-1.5 border border-[#E4EAF2]">
+                        <div>
+                          Original amount: <span className="line-through">₹{ord.original_amount}</span> · Final amount: <strong>₹{ord.total_amount}</strong>
+                        </div>
+                        {ord.accepted_description && (
+                          <div className="text-[#17263B] mt-0.5">
+                            Description: &ldquo;{ord.accepted_description}&rdquo;
+                          </div>
+                        )}
+                        <div className="text-[#269B70] font-semibold mt-0.5">
+                          Status: Accepted by member
+                        </div>
+                      </div>
+                    )}
+                    {pendingProp && (
+                      <div className="text-[11px] text-[#D99A35] font-medium">
+                        Proposed: ₹{pendingProp.prop_total_amount} · Pending Approval
+                      </div>
+                    )}
+                    {!hasEditedAmount && !pendingProp && rejectedProp && (
+                      <div className="text-[11px] text-[#D65D69]">
+                        Rejected proposal: ₹{rejectedProp.prop_total_amount} · &ldquo;{rejectedProp.explanation}&rdquo;
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -758,6 +800,16 @@ export function MemberDashboard() {
                         : ord.status === 'rejected'
                           ? 'danger'
                           : 'warning';
+                    const hasEditedAmount =
+                      ord.original_amount !== null &&
+                      ord.original_amount !== undefined &&
+                      Number(ord.original_amount) !== Number(ord.total_amount);
+                    const pendingProp = adjustmentProposals.find(
+                      (p) => p.order_id === ord.id && p.status === 'pending'
+                    );
+                    const rejectedProp = adjustmentProposals.find(
+                      (p) => p.order_id === ord.id && p.status === 'rejected'
+                    );
                     return (
                       <tr key={ord.id} className="hover:bg-[#F5F8FC]">
                         <td className="py-2.5 pr-3 font-mono text-xs text-[#385B83]">
@@ -778,9 +830,49 @@ export function MemberDashboard() {
                         <td className="py-2.5 pr-3 text-[#748197]">{ord.wafers_qty}</td>
                         <td className="py-2.5 pr-3">
                           <Badge tone={tone}>{ord.status}</Badge>
+                          {hasEditedAmount && (
+                            <span className="block text-[11px] text-[#269B70] font-medium mt-0.5">
+                              Accepted by member
+                            </span>
+                          )}
+                          {pendingProp && (
+                            <span className="block text-[11px] text-[#D99A35] font-medium mt-0.5">
+                              Pending Approval
+                            </span>
+                          )}
                         </td>
-                        <td className="py-2.5 text-right font-bold text-[#142B4A] tabular-nums">
-                          ₹{ord.total_amount}
+                        <td className="py-2.5 text-right tabular-nums">
+                          {hasEditedAmount ? (
+                            <div>
+                              <span className="line-through text-xs text-[#748197] mr-1.5">
+                                ₹{ord.original_amount}
+                              </span>
+                              <span className="font-bold text-[#142B4A]">
+                                ₹{ord.total_amount}
+                              </span>
+                              {ord.accepted_description && (
+                                <span className="block text-[11px] text-[#385B83]">
+                                  &ldquo;{ord.accepted_description}&rdquo;
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <div>
+                              <span className="font-bold text-[#142B4A]">
+                                ₹{ord.total_amount}
+                              </span>
+                              {pendingProp && (
+                                <span className="block text-[11px] text-[#D99A35]">
+                                  Proposed: ₹{pendingProp.prop_total_amount}
+                                </span>
+                              )}
+                              {!pendingProp && rejectedProp && (
+                                <span className="block text-[11px] text-[#D65D69]">
+                                  Rejected: ₹{rejectedProp.prop_total_amount} ({rejectedProp.explanation})
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );

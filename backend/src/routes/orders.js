@@ -429,12 +429,11 @@ router.post('/adjustments/:proposalId/accept', async (req, res, next) => {
 
       await tx.run(
         `UPDATE daily_orders
-         SET tea_price = ?, gathiya_qty = ?, wafers_qty = ?, total_amount = ?, updated_at = ${nowExpr}
+         SET original_amount = COALESCE(original_amount, total_amount),
+             total_amount = ?,
+             updated_at = ${nowExpr}
          WHERE id = ? AND family_id = ?`,
         [
-          proposal.prop_tea_price,
-          proposal.prop_gathiya_qty,
-          proposal.prop_wafers_qty,
           proposal.prop_total_amount,
           proposal.order_id,
           familyId,
@@ -444,12 +443,9 @@ router.post('/adjustments/:proposalId/accept', async (req, res, next) => {
       if (proposal.order_status === 'accepted') {
         await tx.run(
           `UPDATE expenses
-           SET tea_price = ?, gathiya_qty = ?, wafers_qty = ?, amount = ?
+           SET amount = ?
            WHERE order_id = ? AND family_id = ?`,
           [
-            proposal.prop_tea_price,
-            proposal.prop_gathiya_qty,
-            proposal.prop_wafers_qty,
             proposal.prop_total_amount,
             proposal.order_id,
             familyId,
@@ -483,8 +479,8 @@ router.post('/adjustments/:proposalId/accept', async (req, res, next) => {
       familyId,
       actorId: req.user.id,
       recipientRole: 'admin',
-      title: 'Order Adjustment Accepted ✓',
-      body: `${req.user.name} accepted your adjustment for Order #${String(result.proposal.order_id).padStart(3, '0')} (₹${result.proposal.orig_total_amount} → ₹${result.proposal.prop_total_amount}).`,
+      title: 'Amount Change Accepted ✓',
+      body: `${req.user.name} accepted the amount change for Order #${String(result.proposal.order_id).padStart(3, '0')} (₹${result.proposal.orig_total_amount} → ₹${result.proposal.prop_total_amount}).`,
       data: {
         type: 'ADJUSTMENT_ACCEPTED',
         target: 'admin-orders',
@@ -577,8 +573,8 @@ router.post('/adjustments/:proposalId/reject', async (req, res, next) => {
       familyId,
       actorId: req.user.id,
       recipientRole: 'admin',
-      title: 'Order Adjustment Rejected',
-      body: `${req.user.name} rejected your adjustment proposal (v${result.proposal.version}) for Order #${String(result.proposal.order_id).padStart(3, '0')}. Original order unchanged.`,
+      title: 'Amount Change Rejected',
+      body: `${req.user.name} rejected the amount change request (v${result.proposal.version}) for Order #${String(result.proposal.order_id).padStart(3, '0')} (₹${result.proposal.orig_total_amount} → ₹${result.proposal.prop_total_amount}).`,
       data: {
         type: 'ADJUSTMENT_REJECTED',
         target: 'admin-orders',

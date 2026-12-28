@@ -76,10 +76,8 @@ export function AdminDashboard() {
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [adjustOrder, setAdjustOrder] = useState(null);
-  const [propTeaPrice, setPropTeaPrice] = useState(10);
-  const [propGathiyaQty, setPropGathiyaQty] = useState(0);
-  const [propWafersQty, setPropWafersQty] = useState(0);
-  const [propExplanation, setPropExplanation] = useState('');
+  const [newAmountInput, setNewAmountInput] = useState('');
+  const [editDescription, setEditDescription] = useState('');
   const [propReplaceExisting, setPropReplaceExisting] = useState(false);
   const [propSubmitting, setPropSubmitting] = useState(false);
   const syncVersionRef = useRef(null);
@@ -228,12 +226,10 @@ export function AdminDashboard() {
     }
   };
 
-  const openAdjustModal = (order, replaceExisting = false) => {
+  const openEditModal = (order, replaceExisting = false) => {
     setAdjustOrder(order);
-    setPropTeaPrice(Number(order.tea_price));
-    setPropGathiyaQty(Number(order.gathiya_qty));
-    setPropWafersQty(Number(order.wafers_qty));
-    setPropExplanation('');
+    setNewAmountInput(String(order.total_amount ?? ''));
+    setEditDescription('');
     setPropReplaceExisting(replaceExisting);
   };
 
@@ -247,18 +243,16 @@ export function AdminDashboard() {
       const res = await apiRequest(`/admin/orders/${adjustOrder.id}/adjustments`, {
         method: 'POST',
         body: JSON.stringify({
-          tea_price: propTeaPrice,
-          gathiya_qty: propGathiyaQty,
-          wafers_qty: propWafersQty,
-          explanation: propExplanation,
+          new_amount: Number(newAmountInput),
+          description: editDescription,
           replaceExisting: propReplaceExisting,
         }),
       });
-      setFeedback(res.message || 'Adjustment proposal sent for Member approval.');
+      setFeedback(res.message || 'Amount change request sent for Member approval.');
       setAdjustOrder(null);
       await loadAll(true);
     } catch (err) {
-      setError(err.message || 'Failed to submit adjustment proposal');
+      setError(err.message || 'Failed to send amount change request');
     } finally {
       setPropSubmitting(false);
     }
@@ -440,11 +434,11 @@ export function AdminDashboard() {
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() => openAdjustModal(o)}
+                      onClick={() => openEditModal(o)}
                       className="w-full"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
-                      Adjust
+                      Edit
                     </Button>
                     <Button
                       variant="danger"
@@ -512,10 +506,10 @@ export function AdminDashboard() {
                           <Button
                             variant="secondary"
                             size="sm"
-                            onClick={() => openAdjustModal(o)}
+                            onClick={() => openEditModal(o)}
                           >
                             <Edit3 className="w-3.5 h-3.5" />
-                            Adjust
+                            Edit
                           </Button>
                           <Button
                             variant="danger"
@@ -600,17 +594,44 @@ export function AdminDashboard() {
                     <p className="text-xs text-[#748197] mt-0.5">
                       {o.tea_price > 0 ? `₹${o.tea_price} Tea` : 'No Tea'} · Gathiya {o.gathiya_qty} · Wafers {o.wafers_qty}
                     </p>
+                    {o.original_amount !== null &&
+                      o.original_amount !== undefined &&
+                      Number(o.original_amount) !== Number(o.total_amount) && (
+                        <p className="text-[11px] text-[#385B83] mt-0.5">
+                          <span className="line-through text-[#748197] mr-1.5">
+                            ₹{o.original_amount}
+                          </span>
+                          <span className="font-semibold text-[#142B4A]">
+                            Final: ₹{o.total_amount}
+                          </span>
+                          {o.accepted_description ? ` · "${o.accepted_description}" (Accepted by member)` : ''}
+                        </p>
+                      )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-bold text-sm text-[#142B4A] tabular-nums">
-                      ₹{o.total_amount}
-                    </span>
+                    {o.original_amount !== null &&
+                    o.original_amount !== undefined &&
+                    Number(o.original_amount) !== Number(o.total_amount) ? (
+                      <div className="text-right">
+                        <span className="line-through text-xs text-[#748197] block tabular-nums">
+                          ₹{o.original_amount}
+                        </span>
+                        <span className="font-bold text-sm text-[#142B4A] tabular-nums">
+                          ₹{o.total_amount}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="font-bold text-sm text-[#142B4A] tabular-nums">
+                        ₹{o.total_amount}
+                      </span>
+                    )}
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() => openAdjustModal(o)}
+                      onClick={() => openEditModal(o)}
                     >
                       <Edit3 className="w-3.5 h-3.5" />
+                      Edit
                     </Button>
                   </div>
                 </div>
@@ -632,43 +653,67 @@ export function AdminDashboard() {
                     <th className="py-2.5 pr-3">Gathiya</th>
                     <th className="py-2.5 pr-3">Wafers</th>
                     <th className="py-2.5 pr-3">Amount</th>
-                    <th className="py-2.5 text-right">Adjust</th>
+                    <th className="py-2.5 text-right">Edit</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4EAF2]">
-                  {acceptedOrders.map((o) => (
-                    <tr key={o.id} className="hover:bg-[#F5F8FC]">
-                      <td className="py-2.5 pr-3 font-mono text-xs text-[#385B83]">
-                        #{String(o.id).padStart(3, '0')}
-                      </td>
-                      <td className="py-2.5 pr-3 font-semibold text-[#17263B]">
-                        <span>{o.member_name}</span>
-                        {o.created_at && (
-                          <span className="block text-[11px] font-normal text-[#748197]">
-                            {formatTimeIST(o.created_at)}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 text-[#17263B]">
-                        {o.tea_price > 0 ? `₹${o.tea_price}` : 'None'}
-                      </td>
-                      <td className="py-2.5 pr-3 text-[#748197]">{o.gathiya_qty}</td>
-                      <td className="py-2.5 pr-3 text-[#748197]">{o.wafers_qty}</td>
-                      <td className="py-2.5 pr-3 font-bold text-[#142B4A] tabular-nums">
-                        ₹{o.total_amount}
-                      </td>
-                      <td className="py-2.5 text-right">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => openAdjustModal(o)}
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          Adjust
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
+                  {acceptedOrders.map((o) => {
+                    const hasEditedAmount =
+                      o.original_amount !== null &&
+                      o.original_amount !== undefined &&
+                      Number(o.original_amount) !== Number(o.total_amount);
+                    return (
+                      <tr key={o.id} className="hover:bg-[#F5F8FC]">
+                        <td className="py-2.5 pr-3 font-mono text-xs text-[#385B83]">
+                          #{String(o.id).padStart(3, '0')}
+                        </td>
+                        <td className="py-2.5 pr-3 font-semibold text-[#17263B]">
+                          <span>{o.member_name}</span>
+                          {o.created_at && (
+                            <span className="block text-[11px] font-normal text-[#748197]">
+                              {formatTimeIST(o.created_at)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 pr-3 text-[#17263B]">
+                          {o.tea_price > 0 ? `₹${o.tea_price}` : 'None'}
+                        </td>
+                        <td className="py-2.5 pr-3 text-[#748197]">{o.gathiya_qty}</td>
+                        <td className="py-2.5 pr-3 text-[#748197]">{o.wafers_qty}</td>
+                        <td className="py-2.5 pr-3 tabular-nums">
+                          {hasEditedAmount ? (
+                            <div>
+                              <span className="line-through text-xs text-[#748197] mr-1.5">
+                                ₹{o.original_amount}
+                              </span>
+                              <span className="font-bold text-[#142B4A]">
+                                ₹{o.total_amount}
+                              </span>
+                              {o.accepted_description && (
+                                <span className="block text-[11px] text-[#385B83]">
+                                  &ldquo;{o.accepted_description}&rdquo; · Accepted by member
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="font-bold text-[#142B4A]">
+                              ₹{o.total_amount}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => openEditModal(o)}
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            Edit
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
                 <tfoot>
                   <tr className="border-t-2 border-[#DCE8F5] bg-[#F5F8FC] font-bold text-[#142B4A]">
@@ -695,12 +740,12 @@ export function AdminDashboard() {
         )}
       </Card>
 
-      {/* 3. Order Adjustment Proposals & History */}
+      {/* 3. Amount Change Requests & History */}
       {(ordersData?.adjustments || []).length > 0 && (
         <Card
           elevated
-          title="Order Adjustment Proposals"
-          subtitle="Member approval status and audit history for order adjustments"
+          title="Amount Change Requests"
+          subtitle="Member approval status and audit history"
         >
           <div className="space-y-2.5">
             {(ordersData?.adjustments || []).map((p) => {
@@ -729,7 +774,11 @@ export function AdminDashboard() {
                                 : 'neutral'
                         }
                       >
-                        {p.status === 'pending' ? 'Awaiting Member Approval' : p.status}
+                        {p.status === 'pending'
+                          ? 'Awaiting Member Approval'
+                          : p.status === 'accepted'
+                            ? 'Accepted by member'
+                            : p.status}
                       </Badge>
                     </div>
                     <span className="text-[11px] text-[#748197]">
@@ -737,10 +786,11 @@ export function AdminDashboard() {
                     </span>
                   </div>
                   <p className="text-xs text-[#17263B]">
-                    Original: ₹{p.orig_total_amount} ({p.orig_tea_price > 0 ? `₹${p.orig_tea_price} Tea` : 'No Tea'}, G:{p.orig_gathiya_qty}, W:{p.orig_wafers_qty}) → Proposed: <strong>₹{p.prop_total_amount}</strong> ({p.prop_tea_price > 0 ? `₹${p.prop_tea_price} Tea` : 'No Tea'}, G:{p.prop_gathiya_qty}, W:{p.prop_wafers_qty})
+                    Original amount: ₹{p.orig_total_amount} → Proposed amount:{' '}
+                    <strong>₹{p.prop_total_amount}</strong>
                   </p>
                   <p className="text-xs text-[#748197]">
-                    Explanation: {p.explanation}
+                    Description: {p.explanation}
                   </p>
                   {p.status === 'pending' && (
                     <div className="flex flex-wrap gap-2 pt-1">
@@ -748,10 +798,10 @@ export function AdminDashboard() {
                         <Button
                           size="sm"
                           variant="secondary"
-                          onClick={() => openAdjustModal(matchingOrder, true)}
+                          onClick={() => openEditModal(matchingOrder, true)}
                         >
                           <Edit3 className="w-3.5 h-3.5" />
-                          Replace Proposal
+                          Edit Pending Request
                         </Button>
                       )}
                       <Button
@@ -760,7 +810,7 @@ export function AdminDashboard() {
                         onClick={() => handleCancelProposal(p.id)}
                       >
                         <X className="w-3.5 h-3.5" />
-                        Cancel Proposal
+                        Cancel Request
                       </Button>
                     </div>
                   )}
@@ -771,113 +821,51 @@ export function AdminDashboard() {
         </Card>
       )}
 
-      {/* Order Adjustment Modal */}
+      {/* Simple Admin Edit Amount Modal */}
       {adjustOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#142B4A]/35 backdrop-blur-xs">
           <div className="w-full max-w-md">
             <Card
               className="lg-3d-card !border-[#DCE8F5]"
-              title={
-                propReplaceExisting
-                  ? `Replace Proposal for Order #${String(adjustOrder.id).padStart(3, '0')}`
-                  : `Propose Adjustment for Order #${String(adjustOrder.id).padStart(3, '0')}`
-              }
-              subtitle={`${adjustOrder.member_name} · Current Total: ₹${adjustOrder.total_amount}`}
+              title={`Edit Order #${String(adjustOrder.id).padStart(3, '0')}`}
+              subtitle={`${adjustOrder.member_name} · Original Amount: ₹${adjustOrder.total_amount}`}
             >
               <form onSubmit={handleSubmitAdjustment} className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-[#748197] mb-1.5">
-                    Proposed Tea
+                    New Amount (₹)
                   </label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {[0, 10, 15, 20].map((v) => (
-                      <button
-                        key={v}
-                        type="button"
-                        onClick={() => setPropTeaPrice(v)}
-                        className={`py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
-                          propTeaPrice === v
-                            ? 'lg-btn-navy border-transparent'
-                            : 'bg-[#F5F8FC] text-[#17263B] border-[#E4EAF2]'
-                        }`}
-                      >
-                        {v === 0 ? 'None' : `₹${v}`}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#748197] mb-1.5">
-                      Gathiya (₹5)
-                    </label>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {[0, 1, 2, 3].map((q) => (
-                        <button
-                          key={q}
-                          type="button"
-                          onClick={() => setPropGathiyaQty(q)}
-                          className={`py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
-                            propGathiyaQty === q
-                              ? 'lg-btn-navy border-transparent'
-                              : 'bg-[#F5F8FC] text-[#17263B] border-[#E4EAF2]'
-                          }`}
-                        >
-                          {q}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#748197] mb-1.5">
-                      Wafers (₹5)
-                    </label>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {[0, 1, 2, 3].map((q) => (
-                        <button
-                          key={q}
-                          type="button"
-                          onClick={() => setPropWafersQty(q)}
-                          className={`py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
-                            propWafersQty === q
-                              ? 'lg-btn-navy border-transparent'
-                              : 'bg-[#F5F8FC] text-[#17263B] border-[#E4EAF2]'
-                          }`}
-                        >
-                          {q}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-2.5 rounded-xl bg-[#F5F8FC] border border-[#DCE8F5] flex items-center justify-between text-xs">
-                  <span className="text-[#748197]">Proposed Final Amount</span>
-                  <span className="font-bold text-sm text-[#142B4A] tabular-nums">
-                    ₹{propTeaPrice + propGathiyaQty * 5 + propWafersQty * 5}
-                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000}
+                    step={1}
+                    required
+                    value={newAmountInput}
+                    onChange={(e) => setNewAmountInput(e.target.value)}
+                    placeholder="Enter new amount"
+                    className="lg-input w-full px-3.5 py-2.5 rounded-xl text-base font-bold text-[#142B4A] tabular-nums"
+                  />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-[#748197] mb-1.5">
-                    Mandatory Explanation
+                    Description
                   </label>
                   <textarea
-                    rows={2}
+                    rows={3}
                     required
                     minLength={3}
-                    value={propExplanation}
-                    onChange={(e) => setPropExplanation(e.target.value)}
-                    placeholder="e.g. Shopkeeper only had 1 wafer packet left"
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                    placeholder="Explain why the order amount is being changed"
                     className="lg-input w-full px-3 py-2 rounded-xl text-sm"
                   />
                 </div>
 
                 <div className="flex flex-wrap gap-2 pt-1">
                   <Button type="submit" loading={propSubmitting} className="flex-1">
-                    Send for Member Approval
+                    Send Request
                   </Button>
                   <Button
                     type="button"

@@ -326,3 +326,13 @@
 - **`dispatchNotificationEvent` & `formatOrderDiff`** (`backend/src/services/pushNotifications.js`, `backend/src/utils/orders.js`): Generates unique `event_id`s, prevents duplicate event deliveries, records `sent_count`, formats clear `previous → new` diffs, and ensures notification errors never roll back business commits.
 - **Complete Coverage:** Wired `dispatchNotificationEvent` across member order creation/edits/cancellations, admin approvals/rejections/accept-all, order adjustment proposals/edits/cancellations/accepts/rejects, payment claims/verifications/rejections, direct member balance settlements (`BALANCE_SETTLED`), and Forgot PIN workflows. Suppresses notifications on unchanged/no-op edits.
 - **Verification:** Added `backend/tests/epic9_notifications_global.test.js`.
+
+---
+
+## Simple Admin Edit Amount Request System (2026-12-28)
+
+### Implemented
+- **Migration `010_order_amount_edit_allow_zero`**: Added `daily_orders.original_amount` and allowed non-negative `₹0+` monetary amounts for Edit Amount requests.
+- **Admin Panel (`AdminDashboard.jsx`)**: Renamed "Adjust" button to **Edit**, simplified modal to ONLY **Original Amount** reference, **New Amount** input, mandatory **Description**, and **Send Request** button.
+- **Member Panel (`MemberDashboard.jsx`)**: **Approval Requests** displays Original Amount, Proposed New Amount, Description, and Accept/Reject; **My Order History** displays `Original amount` with strikethrough, `Final amount` beside it, `Description`, and `Status: Accepted by member`.
+- **Backend & Accounting**: Acceptance preserves `original_amount` permanently, updates `daily_orders.total_amount` and existing `expenses.amount` without duplicate records, and works even on closed-day corrections.

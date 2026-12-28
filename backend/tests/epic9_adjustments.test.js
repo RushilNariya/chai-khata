@@ -104,24 +104,30 @@ test('EPIC 9: Complete Admin Order Adjustment & Member Approval lifecycle', asyn
   let rushilDash = await request('GET', '/api/member/dashboard', null, rushilToken);
   assert.equal(rushilDash.data.summary.currentOutstanding, 25);
 
-  // 2. Admin must provide explanation when proposing an adjustment
+  // 2. Admin must provide description and valid non-negative amount
   const missingExpl = await request(
     'POST',
     `/api/admin/orders/${orderId}/adjustments`,
-    { tea_price: 10, gathiya_qty: 0, wafers_qty: 2, explanation: '' },
+    { new_amount: 20, description: '' },
     adminToken
   );
   assert.equal(missingExpl.status, 400);
 
-  // 3. Admin proposes v1: 3 wafers -> 2 wafers (₹25 -> ₹20)
+  const negAmount = await request(
+    'POST',
+    `/api/admin/orders/${orderId}/adjustments`,
+    { new_amount: -5, description: 'Invalid negative' },
+    adminToken
+  );
+  assert.equal(negAmount.status, 400);
+
+  // 3. Admin proposes v1: ₹25 -> ₹20
   const prop1Res = await request(
     'POST',
     `/api/admin/orders/${orderId}/adjustments`,
     {
-      tea_price: 10,
-      gathiya_qty: 0,
-      wafers_qty: 2,
-      explanation: 'Shopkeeper had only 2 wafer packets',
+      new_amount: 20,
+      description: 'Shopkeeper had only 2 wafer packets',
     },
     adminToken
   );
@@ -142,10 +148,8 @@ test('EPIC 9: Complete Admin Order Adjustment & Member Approval lifecycle', asyn
     'POST',
     `/api/admin/orders/${orderId}/adjustments`,
     {
-      tea_price: 10,
-      gathiya_qty: 0,
-      wafers_qty: 1,
-      explanation: 'Another change',
+      new_amount: 15,
+      description: 'Another change',
     },
     adminToken
   );
@@ -173,15 +177,13 @@ test('EPIC 9: Complete Admin Order Adjustment & Member Approval lifecycle', asyn
   rushilDash = await request('GET', '/api/member/dashboard', null, rushilToken);
   assert.equal(rushilDash.data.summary.currentOutstanding, 25);
 
-  // 7. Admin submits v2: 3 wafers -> 1 wafer (₹25 -> ₹15), then cancels it
+  // 7. Admin submits v2: ₹25 -> ₹0 (non-negative ₹0 allowed!), then cancels it
   const prop2Res = await request(
     'POST',
     `/api/admin/orders/${orderId}/adjustments`,
     {
-      tea_price: 10,
-      gathiya_qty: 0,
-      wafers_qty: 1,
-      explanation: 'Only 1 wafer packet left',
+      new_amount: 0,
+      description: 'Shopkeeper cancelled entire order due to no stock',
     },
     adminToken
   );
@@ -203,10 +205,8 @@ test('EPIC 9: Complete Admin Order Adjustment & Member Approval lifecycle', asyn
     'POST',
     `/api/admin/orders/${orderId}/adjustments`,
     {
-      tea_price: 15,
-      gathiya_qty: 0,
-      wafers_qty: 1,
-      explanation: 'Upgraded tea to ₹15 and 1 wafer',
+      new_amount: 15,
+      description: 'Reduced to ₹15',
     },
     adminToken
   );
@@ -218,10 +218,8 @@ test('EPIC 9: Complete Admin Order Adjustment & Member Approval lifecycle', asyn
     'POST',
     `/api/admin/orders/${orderId}/adjustments`,
     {
-      tea_price: 10,
-      gathiya_qty: 1,
-      wafers_qty: 1,
-      explanation: 'Swapped 2 wafers for 1 gathiya + 1 wafer',
+      new_amount: 20,
+      description: 'Only 2 packets of wafers were available today',
       replaceExisting: true,
     },
     adminToken
@@ -260,10 +258,14 @@ test('EPIC 9: Complete Admin Order Adjustment & Member Approval lifecycle', asyn
   );
   assert.equal(dupAccept.status, 409);
 
-  // Verify member balance is ₹20, shopkeeper bill is ₹20, and only 1 expense row exists
+  // Verify member balance is ₹20, original_amount is preserved as ₹25, and accepted_description is returned
   rushilDash = await request('GET', '/api/member/dashboard', null, rushilToken);
   assert.equal(rushilDash.data.summary.currentOutstanding, 20);
   assert.equal(rushilDash.data.adjustmentProposals.length, 4);
+  const updatedOrd = rushilDash.data.orderHistory.find((o) => o.id === orderId);
+  assert.equal(updatedOrd.original_amount, 25);
+  assert.equal(updatedOrd.total_amount, 20);
+  assert.equal(updatedOrd.accepted_description, 'Only 2 packets of wafers were available today');
 
   const expenseRows = await db.query('SELECT * FROM expenses WHERE order_id = ?', [orderId]);
   assert.equal(expenseRows.length, 1);

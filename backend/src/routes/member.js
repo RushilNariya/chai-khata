@@ -51,14 +51,23 @@ router.get('/dashboard', async (req, res, next) => {
         [familyId]
       ),
       db.query(
-        'SELECT * FROM daily_orders WHERE family_id = ? AND member_id = ? AND order_date = ? ORDER BY id DESC',
+        `SELECT o.*,
+                (SELECT ap.explanation FROM order_adjustment_proposals ap
+                 WHERE ap.order_id = o.id AND ap.status = 'accepted'
+                 ORDER BY ap.id DESC LIMIT 1) AS accepted_description
+         FROM daily_orders o
+         WHERE o.family_id = ? AND o.member_id = ? AND o.order_date = ?
+         ORDER BY o.id DESC`,
         [familyId, req.user.id, todayDate]
       ),
       db.query(
-        `SELECT id, order_date, tea_price, gathiya_qty, wafers_qty, total_amount, status, reviewed_at, created_at, updated_at
-           FROM daily_orders
-           WHERE family_id = ? AND member_id = ? AND order_date >= ?
-           ORDER BY order_date DESC, id DESC`,
+        `SELECT o.id, o.order_date, o.tea_price, o.gathiya_qty, o.wafers_qty, o.total_amount, o.original_amount, o.status, o.reviewed_at, o.created_at, o.updated_at,
+                (SELECT ap.explanation FROM order_adjustment_proposals ap
+                 WHERE ap.order_id = o.id AND ap.status = 'accepted'
+                 ORDER BY ap.id DESC LIMIT 1) AS accepted_description
+           FROM daily_orders o
+           WHERE o.family_id = ? AND o.member_id = ? AND o.order_date >= ?
+           ORDER BY o.order_date DESC, o.id DESC`,
         [familyId, req.user.id, cutoffDate30]
       ),
       db.get(

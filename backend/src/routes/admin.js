@@ -251,7 +251,10 @@ router.get('/orders', async (req, res, next) => {
 
     const [orders, dayRow, familyRow, adjustments] = await Promise.all([
       db.query(
-        `SELECT o.*, m.name AS member_name, m.username AS member_username, m.role AS member_role
+        `SELECT o.*, m.name AS member_name, m.username AS member_username, m.role AS member_role,
+                (SELECT ap.explanation FROM order_adjustment_proposals ap
+                 WHERE ap.order_id = o.id AND ap.status = 'accepted'
+                 ORDER BY ap.id DESC LIMIT 1) AS accepted_description
          FROM daily_orders o
          JOIN members m ON m.id = o.member_id
          WHERE o.family_id = ? AND o.order_date = ?
@@ -742,16 +745,27 @@ router.post('/orders/:id/adjustments', async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid order ID' });
     }
 
-    const validated = validateOrderInput(req.body);
-    if (validated.error) {
-      return res.status(400).json({ error: validated.error });
+    const rawNewAmount = req.body?.new_amount ?? req.body?.prop_total_amount ?? req.body?.total_amount;
+    const newAmount = Number(rawNewAmount);
+    if (
+      rawNewAmount === undefined ||
+      rawNewAmount === null ||
+      rawNewAmount === '' ||
+      !Number.isInteger(newAmount) ||
+      newAmount < 0 ||
+      newAmount > 10000
+    ) {
+      return res.status(400).json({
+        error: 'New Amount must be a valid non-negative integer (₹0 to ₹10,000).',
+      });
     }
 
-    const explanation =
-      typeof req.body?.explanation === 'string' ? req.body.explanation.trim() : '';
-    if (explanation.length < 3) {
+    const rawDescription = req.body?.description ?? req.body?.explanation;
+    const description =
+      typeof rawDescription === 'string' ? rawDescription.trim() : '';
+    if (description.length < 3) {
       return res.status(400).json({
-        error: 'A clear explanation (at least 3 characters) is required for order adjustments.',
+        error: 'Description is mandatory (at least 3 characters).',
       });
     }
 
@@ -770,28 +784,13 @@ router.post('/orders/:id/adjustments', async (req, res, next) => {
         return { status: 404, error: 'Order not found' };
       }
       if (order.status === 'rejected') {
-        return { status: 409, error: 'Cannot propose adjustments for a rejected order.' };
+        return { status: 409, error: 'Cannot propose an amount change for a rejected order.' };
       }
 
-      const dayRow = await tx.get(
-        'SELECT status FROM daily_accounts WHERE family_id = ? AND account_date = ?',
-        [familyId, order.order_date]
-      );
-      if (dayRow?.status === 'closed') {
-        return {
-          status: 409,
-          error: `Account for ${order.order_date} is closed. Reopen it before proposing adjustments.`,
-        };
-      }
-
-      if (
-        Number(order.tea_price) === validated.teaPrice &&
-        Number(order.gathiya_qty) === validated.gathiyaQty &&
-        Number(order.wafers_qty) === validated.wafersQty
-      ) {
+      if (Number(order.total_amount) === newAmount) {
         return {
           status: 400,
-          error: 'Proposed order must differ from the current order.',
+          error: 'New Amount must differ from the current order amount.',
         };
       }
 
@@ -808,7 +807,7 @@ router.post('/orders/:id/adjustments', async (req, res, next) => {
           return {
             status: 409,
             error:
-              'An adjustment proposal is already awaiting Member approval for this order. Cancel or replace it instead.',
+              'An amount-change request is already awaiting Member approval for this order. Cancel or replace it instead.',
           };
         }
         const nowExpr = tx.type === 'postgres' ? 'NOW()' : "datetime('now')";
@@ -844,11 +843,11 @@ router.post('/orders/:id/adjustments', async (req, res, next) => {
           order.gathiya_qty,
           order.wafers_qty,
           order.total_amount,
-          validated.teaPrice,
-          validated.gathiyaQty,
-          validated.wafersQty,
-          validated.totalAmount,
-          explanation,
+          order.tea_price,
+          order.gathiya_qty,
+          order.wafers_qty,
+          newAmount,
+          description,
         ]
       );
 
@@ -867,20 +866,14 @@ router.post('/orders/:id/adjustments', async (req, res, next) => {
     const notifType = result.wasReplaced
       ? 'ORDER_ADJUSTMENT_REPLACED'
       : 'ORDER_ADJUSTMENT_PROPOSED';
-    const diff = formatOrderDiff(result.order, {
-      tea_price: result.proposal.prop_tea_price,
-      gathiya_qty: result.proposal.prop_gathiya_qty,
-      wafers_qty: result.proposal.prop_wafers_qty,
-      total_amount: result.proposal.prop_total_amount,
-    });
     void dispatchNotificationEvent({
       eventId: `adj-prop-${result.proposal.id}-v${result.proposal.version}`,
       familyId,
       actorId: req.user.id,
       recipientId: result.order.member_id,
       recipientRole: 'member',
-      title: result.wasReplaced ? 'Order Adjustment Updated' : 'Order Updated',
-      body: `${req.user.name} ${result.wasReplaced ? `updated adjustment proposal (v${result.proposal.version}) for` : 'changed'} Order #${String(result.order.id).padStart(3, '0')}: ${diff.summary}. Tap to review and approve.`,
+      title: result.wasReplaced ? 'Updated Amount Change Request' : 'Amount Change Request',
+      body: `${req.user.name} has proposed changing your order amount from ₹${result.order.total_amount} to ₹${result.proposal.prop_total_amount}. Please review and respond.`,
       data: {
         type: notifType,
         target: 'member-approvals',
